@@ -243,6 +243,7 @@ sub clientState {
     # rewrites the rules
     my @state = ( 'dsp=on', "out=$out", @up, 'model=' . modelSlot($client), 'dxd=' . dxdTarget( $client, $spec, $out ),
                   'dxr=' . dsdTool() );
+    push @state, 'tidal=on' if tidalEnabled();
     # the static A/B diagnostic (no UI): the engine encodes FLAC itself, as 0.1.71 did
     push @state, 'path=engine' if defined $prefs->{OutputPath} && $prefs->{OutputPath} eq 'engine';
     # native DSD out: its own rule and dsf first in the list, and the DSP's rate there (dsdOutDSP), so turning it on or
@@ -332,6 +333,10 @@ sub dsdTool {
     return 'soxr' if Plugins::SqueezeDSP::Upsample::soxr();
     return 'swr'  if Plugins::SqueezeDSP::Upsample::ffmpegPath();
     return encoderPath('dsdplay') ? 'dsdplay' : 'sox';
+}
+
+sub tidalEnabled {
+    return Slim::Utils::PluginManager->isEnabled('Plugins::TIDAL::Plugin') ? 1 : 0;
 }
 
 # The player's settings ({} when it has none yet)
@@ -827,7 +832,8 @@ sub template {
     # DSD is decoded by DSDPlayer's dsdplay or LMS's sox where the server has no ffmpeg; MP3 at a Bitrate Limiting is
     # encoded at it
     my $dsd = dsdTool();
-    my %opts = ( dsd => ( $dsd eq 'dsdplay' || $dsd eq 'sox' ) ? $dsd : 'ffmpeg', dsdEngine => dsdEngine( $client, $up, $format ) );
+    my %opts = ( dsd => ( $dsd eq 'dsdplay' || $dsd eq 'sox' ) ? $dsd : 'ffmpeg',
+        dsdEngine => dsdEngine( $client, $up, $format ), tidal => tidalEnabled() );
     $opts{kbps} = mp3Limit( $client, $format ) if defined $client;
     if ( $format eq 'DSF' && defined $client ) {
         $opts{dsdp} = dsdOutDSP( clientPrefs($client) );

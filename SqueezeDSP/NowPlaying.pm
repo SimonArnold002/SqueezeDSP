@@ -25,18 +25,24 @@ use strict;
 # where streamStart leaves the command on LMS's transcoder
 use constant KEY => 'sqdsp_command';
 
-my $prev;
-# set while a hook we handed on to runs: one that took ours as the one before it hands back here, and gets nothing
-our $BUSY;
+my $installed;
 
-# Ours on LMS's Song, the hook there (if any) kept as the one before it; nothing when ours is there already
+# Each installation captures its predecessor and its own re-entry guard. TIDAL can already wrap our current installation.
 sub install {
     my $cur = Slim::Player::Song->can('handleSampleAndBitrate');
-    return 1 if $cur && $cur == \&_hook;
-    $prev = $cur;
+    return 1 if $cur && $installed && $cur == $installed;
+    return 1 if $cur && $installed && Plugins::TIDAL::ProtocolHandler->can('wrapsSampleInfoHook')
+        && Plugins::TIDAL::ProtocolHandler::wrapsSampleInfoHook($cur, $installed);
+    my $prev = $cur;
+    my $state = {};
+    $installed = sub {
+        return undef if $state->{busy};
+        local $state->{busy} = 1;
+        return _hook($prev, @_);
+    };
     no strict 'refs';
     no warnings 'redefine';
-    *{'Slim::Player::Song::handleSampleAndBitrate'} = \&_hook;
+    *{'Slim::Player::Song::handleSampleAndBitrate'} = $installed;
     return 1;
 }
 
@@ -51,12 +57,11 @@ sub streamStart {
 }
 
 sub _hook {
+    my $prev = shift;
     my ( $song, $t ) = @_;
-    return undef if $BUSY;
     my $r = eval { result($t) };
     return $r if $r;
     return undef unless $prev;
-    local $BUSY = 1;
     return $prev->(@_);
 }
 

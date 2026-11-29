@@ -10,6 +10,12 @@ Audio formats supported  - includes a custom converstion profile for the followi
 DSD, MQA are not supported
 
 Streaming from Qobuz, Deezer, Tidal, Spotify etc supported.
+
+With the compatible TIDAL fork enabled, TIDAL DASH streams use per-player
+SqueezeDSP rules: the existing FLAC frames are decoded once to PCM for the
+engine. DSP-off players keep TIDAL's original playback path. DASH seeking
+starts at the preceding segment boundary; live playback of this integration
+has not yet been verified.
  
 depending upon player output is 24 bit flac or 16 bit wav file
 

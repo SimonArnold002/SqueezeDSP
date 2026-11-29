@@ -13,6 +13,7 @@ package Plugins::SqueezeDSP::Plugin;
 	#
 	#
 	#
+	0.1.72.69	Fork: route TIDAL Hi-Res DASH through the DSP when the TIDAL plugin is enabled.
 	0.1.72.68	Fork: as 0.1.72.67, only a comment corrected (0.1.72.67 was built, never installed).
 	0.1.72.67	Fork: a track above the player's max rate with the Sample Rate Converter off keeps the player's PCM
 				filters when one is an Intermediate 80% or 70% (both had gone back to the defaults).
@@ -331,7 +332,7 @@ our (
 
 
 # Revision number
-my $revision = "0.1.72.68";
+my $revision = "0.1.72.69";
 $binversion = "0_2_40";
 use vars qw($VERSION);
 $VERSION = $revision;
