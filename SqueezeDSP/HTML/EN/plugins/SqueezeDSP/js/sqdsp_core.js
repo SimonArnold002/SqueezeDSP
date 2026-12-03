@@ -307,9 +307,9 @@ function LocalSetupUpsample() {
     document.querySelectorAll('#dsd-source-selector input[type="radio"]').forEach(el => { el.checked = (el.value === src); });
     // its filters (0.1.72.33, Upsample::filters), and PCM's (0.1.72.37, Upsample::pcmFilters): a dropdown each of the
     // filter family (0.1.72.44), filled once; the stored one in any case, else the default (Kaiser short intermediate
-    // for a CD-rate source, short linear for hi-res)
-    [['upsample-filter-cd-selector', 'UpsampleFilterCD', 'short-int'], ['upsample-filter-hires-selector', 'UpsampleFilterHiRes', 'short-lin'],
-     ['upsample-pcm-filter-cd-selector', 'UpsamplePCMFilterCD', 'short-int'], ['upsample-pcm-filter-hires-selector', 'UpsamplePCMFilterHiRes', 'short-lin']].forEach(([id, key, def]) => {
+    // 80% for a CD-rate source, short linear for hi-res)
+    [['upsample-filter-cd-selector', 'UpsampleFilterCD', 'short-int80'], ['upsample-filter-hires-selector', 'UpsampleFilterHiRes', 'short-lin'],
+     ['upsample-pcm-filter-cd-selector', 'UpsamplePCMFilterCD', 'short-int80'], ['upsample-pcm-filter-hires-selector', 'UpsamplePCMFilterHiRes', 'short-lin']].forEach(([id, key, def]) => {
         const sel = document.getElementById(id);
         if (!sel) return;
         if (!sel.options.length) fillFilters(sel);
@@ -597,11 +597,6 @@ function LocalDisplayLogSummary(logData) {
             if (dsd && isFinite(Number(peakdBfs))) peakdBfs = (Number(peakdBfs) + 6.02).toFixed(4);
             let peakStyle = 'peak peak-unknown';
 
-            // Skip if peak is not a number
-			/*
-            if (typeof peakdBfs !== 'number') {
-                peakStyle = 'peak peak-unknown';
-			}*/
            if (enabled == 1) {
                 if (peakdBfs < -12) peakStyle = 'peak peak-toolow';
                 else if (peakdBfs < -8) peakStyle = 'peak peak-bitlow'; // fixed name
@@ -805,42 +800,6 @@ function showBubble(myObj) {
 
 function hideBubble(myObj) {
     document.getElementById(myObj.id + 'Bubble').style.display = 'none';
-}
-
-function improveMobileSliders() {
-    const sliders = document.querySelectorAll('.range');
-    
-    sliders.forEach(slider => {
-        // Prevent accidental changes on mobile
-        slider.addEventListener('touchstart', function(e) {
-            this.setAttribute('data-touch-start', this.value);
-        });
-        
-        slider.addEventListener('touchend', function(e) {
-            const startValue = this.getAttribute('data-touch-start');
-            if (Math.abs(this.value - startValue) < 0.5) {
-                // Small change, might be accidental
-                console.log('Potential accidental touch on slider');
-            }
-        });
-    });
-}
-
-// Simplified mobile initialization
-function initializeTouchProtection() {
-    if ('ontouchstart' in window) {
-        console.log('Initializing touch protection for mobile');
-        
-        const ranges = document.querySelectorAll('.range');
-        ranges.forEach(range => {
-            range.addEventListener('touchstart', function(e) {
-                // Small delay to prevent accidental changes
-                setTimeout(() => {
-                    this.focus();
-                }, 100);
-            });
-        });
-    }
 }
 
 

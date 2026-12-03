@@ -41,16 +41,6 @@ func NewPEQFilter(sampleRate int, lowestFrequency int) PEQFilter {
 
 type FilterProfile []FreqGain
 
-func NewFilterProfiles(sampleRate int) FilterProfile {
-	return make(FilterProfile, 0)
-}
-
-func (fp FilterProfile) Copy() FilterProfile {
-	copiedProfile := make(FilterProfile, len(fp))
-	copy(copiedProfile, fp)
-	return copiedProfile
-}
-
 type FreqGain struct {
 	Freq float64
 	Gain float64
@@ -118,7 +108,6 @@ func (PEQ *PEQFilter) UpdateFilterLength() {
 func IIRFilter(input []float64, b [3]float64, a [3]float64, output []float64) {
 	N := len(input)
 	M := len(b)
-	//L := len(a)
 	y := make([]float64, N)
 	w := make([]float64, M)
 
@@ -158,33 +147,12 @@ func (PEQ *PEQFilter) GenerateFilterImpulse() {
 
 }
 
-// Take a set of filter coefficients and generate a FIR filter Impulse Response from them
-func GenerateImpulseResponse(coeff Coefficients) []float64 {
-	//testing shows that 4000 works for 48000 sampling rate and below, but longer filter needed
-	// for higher sampling rate
-	FilterLength := 8192
-	// Create an array of zeros of length 'FilterLength'
-	impulse := make([]float64, FilterLength)
-
-	// Set the first element of the impulse array to 1
-	impulse[0] = 1
-
-	// Create a signal array of length 'FilterLength'
-	signal := make([]float64, FilterLength)
-
-	// Apply the filter coefficients to the impulse array using the IIRFilter function
-	IIRFilter(impulse, coeff.B, coeff.A, signal)
-
-	return signal
-}
-
 // Calculate the biquad filter coefficients and add to PEQFilter coefficientsSlice
 func (PEQ *PEQFilter) CalcBiquadFilter(filterType string, frequency, peakGain, width float64, slopeType string) error {
 	const errorPrefix = packageName + ":" + "CalcBiquadFilter "
 	// Nyquist frequency approximation
 	Nyquist := 0.445
 	filterType = strings.ToLower(filterType)
-	//slopeType = strings.ToLower(slopeType)
 	if frequency < 10 || frequency > 25000 {
 
 		return fmt.Errorf(errorPrefix+" %s frequency should be between 10 and 25000, got: %v ", filterType, frequency)
@@ -390,7 +358,6 @@ func NewLoudness() *Loudness {
 
 // Returns filter coefficients from a loudness filter profile
 func (PEQ *PEQFilter) GenerateEQLoudnessFilter(myFilter FilterProfile) error {
-	//const errorPrefix = packageName + ":" + "GenerateEQLoudnessFilter "
 	mySize := len(myFilter)
 	lastfilter := mySize - 1
 
@@ -450,7 +417,6 @@ func (l *Loudness) spl(phon float64) (FilterProfile, error) {
 // we will then add this difference to all the test phon values
 // and calculate the new SPL values by subtracting the reference phon from the playback phon
 func (l *Loudness) DifferentialSPL(scale float64) (FilterProfile, error) {
-	//const errorPrefix = packageName + ":" + "spl: "
 	spl0, err := l.spl(l.ReferencePhon)
 	if err != nil {
 		return nil, err

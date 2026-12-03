@@ -40,8 +40,6 @@ sub seconds {
     my $song   = $c->streamingSong or return 0;
     my $dur    = $song->duration || 0;
     my $from   = $t->{start} || 0;
-    # A DASH seek may start at the preceding segment, not at the requested time.
-    $from = 0 if ( $t->{profile} // '' ) =~ /^mp[dt]-/;
     return 0 unless $dur > 0 && $dur > $from;
     return $dur - $from + MARGIN;
 }

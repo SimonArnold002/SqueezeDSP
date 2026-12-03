@@ -13,6 +13,21 @@ import (
 	"github.com/Foxenfurter/foxAudioLib/foxUtils"
 )
 
+// maxGainFromPartitions is Fox's MaxGain (the largest bin of any one partition's FFT), the engine's before
+// peakGain; kept here as the reference the tests compare peakGain with (and mutate.py's "Fox's per-partition
+// measure back").
+func (pc *PartitionedConvolver) maxGainFromPartitions() float64 {
+	maxGain := 0.0
+	for _, partition := range pc.impulsePartitions {
+		for _, v := range partition {
+			if mag := cmplx.Abs(v); mag > maxGain {
+				maxGain = mag
+			}
+		}
+	}
+	return maxGain
+}
+
 // convolveAt runs signal through a convolver with impulse h, its partitions P samples (the package's sizes set for it,
 // then put back), and returns the output.
 func convolveAt(P int, h, signal []float64) []float64 {
@@ -121,7 +136,7 @@ func fineGain(h []float64) float64 {
 // MaxGain (the level's headroom, PrepareChannelGains) is the whole filter's peak gain: within 0.01 dB of a grid 16 points
 // a tap fine, never below the coarse FFT's largest bin, and the same at every partition size, bit for bit. Fox's measure
 // (the largest bin of any one partition, maxGainFromPartitions) read otherwise, and moved with the partitions (ledger
-// PER-PARTITION PEAK READS THE FILTER WRONG). A new impulse (AmendFilterImpulse) is measured alike.
+// PER-PARTITION PEAK READS THE FILTER WRONG).
 func TestMaxGainIsTheFiltersPeak(t *testing.T) {
 	old := PartitionedChunkSize
 	defer SetPartitionSizes(old)
@@ -144,11 +159,6 @@ func TestMaxGainIsTheFiltersPeak(t *testing.T) {
 		t.Fatalf("Fox's per-partition measure reads %v too: the test cannot tell the two apart", fox)
 	}
 	t.Logf("MaxGain %.6f, the 16x grid %.6f, Fox's per partition %.6f (%.2f dB)", pc.MaxGain, ref, fox, 20*math.Log10(fox/ref))
-	h2 := decaying(300000, 10)
-	pc.AmendFilterImpulse(h2)
-	if want := fineGain(h2); math.Abs(20*math.Log10(pc.MaxGain/want)) > 0.01 {
-		t.Fatalf("after AmendFilterImpulse MaxGain %v, the filter's peak %v", pc.MaxGain, want)
-	}
 }
 
 // A filter whose peak is one narrow resonance halfway between two bins of the FFT peakGain takes: the largest bin

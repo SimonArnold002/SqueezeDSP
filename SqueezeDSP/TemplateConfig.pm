@@ -6,10 +6,12 @@ package Plugins::SqueezeDSP::TemplateConfig;
 
 sub get_config_revision
 {
-	my $configrevision = "0.3.22";
+	my $configrevision = "0.3.23";
 	return $configrevision;
 }
 
+# 0.3.23 The TIDAL DASH rules (mpd, mpt) removed: TIDAL 1.11.0 plays Hi-Res through LMS 9.2's own DASH support as
+#        an ordinary FLAC stream, which the flc rules already take.
 # 0.3.22 With TIDAL enabled, DASH's existing FLAC frames are unwrapped, decoded once to PCM, and sent through the engine.
 #        mpt keeps level-0 FLAC output, including with the diagnostic engine encoder selected.
 # 0.3.20 Upsample (PCM) resamples in the engine: every type takes its own route to the engine, which takes it to the
@@ -161,10 +163,6 @@ my $SELF = $ENGINE . ' --input $FILE$ $START$';
 my $WMA  = '[ffmpeg] -loglevel quiet $START$ -i $FILE$ $END$ ' . $FFRAW . ' | ' . $ENGINE . ' ' . $RAW24;
 my $DSD  = '[ffmpeg] -loglevel quiet $START$ -i $FILE$ $END$ $DXDAF$ -c:a pcm_s24le -ar $DXD$ -ac $CHANNELS$ -f s24le - | '
          . $ENGINE . ' --formatin=PCM --be=false --bitsin=24 --samplerate=$DXD$ --channels=$CHANNELS$';
-# The TIDAL helper unwraps existing FLAC frames; flac decodes them to PCM without a preceding re-encode.
-my $DASH = '[perl] "${plugin.tidal.dashConverter}$" $PATH$ $START$ | '
-         . '[flac] -dcs --force-raw-format --endian=little --sign=signed - | ' . $ENGINE . ' ' . $RAW;
-my @TIDAL = map { [ $_, 'R:{PATH=%F}F:{PATH=%f}T:{START=%s}', $DASH ] } qw(mpd mpt);
 my @INPUTS = (
 	[ 'aac',  'I',                                      $AAC ],
 	[ 'aif',  'FT:{START=--skip=%t}',                   $SELF ],
@@ -203,11 +201,6 @@ my @INPUTS = (
 	[ 'wvp',  'FT:{START=--skip=%t}U:{END=--until=%v}', '[wvunpack] $FILE$ -wq $START$ $END$ -o - | ' . $ENGINE ],
 	[ 'wvpx', 'FT:{START=--skip=%t}U:{END=--until=%v}', '[wvunpack] $FILE$ -wq $START$ $END$ -o - | ' . $ENGINE ],
 );
-
-sub _inputs {
-	my $o = shift || {};
-	return ( @INPUTS, $o->{tidal} ? @TIDAL : () );
-}
 
 # One rule as LMS reads it: header, capabilities line, command (TranscodingHelper.pm:79-130).
 sub _rule {
@@ -295,22 +288,21 @@ sub _upsample {
 # $o: the conf's options (Configuration::template): dsd, with no ffmpeg on the server 'dsdplay' (_dsdPlay) or 'sox'
 # (_dsdSox), else ffmpeg decodes DSD; dsdEngine, a DSF on our engine (_dsdEngine).
 sub _build {
-	my ( $out, $nod, $d, $plain, $up, $o, $legacy ) = @_;
+	my ( $out, $nod, $d, $plain, $up, $o ) = @_;
 	my $text = "\n";
-	for my $input (_inputs($o)) {
+	for my $input (@INPUTS) {
 		my ( $in, undef, undef, $kind ) = @$input;
 		my ( $caps, $command ) = _input( $input, $o );
-		my ( $no_down, $down, $output ) = $in eq 'mpt' && $legacy ? @$legacy : ( $nod, $d, $plain );
 		if ( ( $kind // '' ) eq 'dxd' ) {
-			$text .= _rule( $in, $out, "${caps}D", $output->($command) );
+			$text .= _rule( $in, $out, "${caps}D", $plain->($command) );
 			next;
 		}
 		if ( $up ) {
-			$text .= _rule( $in, $out, "${caps}D", $output->( _upsample($command) ) );
+			$text .= _rule( $in, $out, "${caps}D", $plain->( _upsample($command) ) );
 			next;
 		}
-		$text .= _rule( $in, $out, @{ $no_down->( $caps, $command ) } ) if $no_down;
-		$text .= _rule( $in, $out, @{ $down->( $caps, $command ) } );
+		$text .= _rule( $in, $out, @{ $nod->( $caps, $command ) } ) if $nod;
+		$text .= _rule( $in, $out, @{ $d->( $caps, $command ) } );
 	}
 	return $text;
 }
@@ -348,17 +340,11 @@ sub template_FLAC24
 sub template_FLACENGINE
 {
 	my ( $up, $o ) = @_;
-	my $flac = '[flac] -cs -0 --totally-silent --ignore-chunk-sizes -';
 	return _build( 'flc',
 		undef,
 		sub { [ "$_[0]D:{RESAMPLE=--maxSampleRate=%d}", "$_[1] \$RESAMPLE\$ --formatout=FLC" ] },
 		sub { "$_[0] --formatout=FLC" },
 		$up, $o || {},
-		[
-			sub { [ $_[0], "$_[1] --formatout=WAV | $flac" ] },
-			sub { [ "$_[0]$DCAPS", "$_[1]$DFLAGS --formatout=WAV | $flac" ] },
-			sub { "$_[0] --formatout=WAV | $flac" },
-		],
 	);
 }
 
@@ -389,7 +375,7 @@ sub _reduced {
 	my ( $out, $add, $encoder ) = @{ $REDUCED{$fmt} };
 	my $enc = $encoder->($o);
 	my $text = "\n";
-	for my $input (_inputs($o)) {
+	for my $input (@INPUTS) {
 		my ( $caps, $command ) = _input( $input, $o );
 		if ( ( $input->[3] // '' ) eq 'dxd' ) {
 			# DSD at 44.1k already: nothing to take down, whatever LMS asks
@@ -456,7 +442,7 @@ sub template_DSFUP {
 	$o ||= {};
 	my $rate = ( $o->{dsdrate} // '' ) =~ /^(?:2822400|5644800|11289600|22579200)$/ ? $o->{dsdrate} : 2822400;
 	my $tail = " --formatout=DSF --dsdrate=$rate --dsdmax=$rate";
-	my $filters = ( $o->{upfilter} // '' ) =~ /^$FILTER,$FILTER$/ ? $o->{upfilter} : 'short-int,short-lin';
+	my $filters = ( $o->{upfilter} // '' ) =~ /^$FILTER,$FILTER$/ ? $o->{upfilter} : 'short-int80,short-lin';
 	my $dsdp = ( $o->{dsdp} // '' ) eq '176400' ? 176400 : 352800;
 	my $pcm = " --upsample=$CONVRATE --upfilter=$filters --dsdsource=pcm --dsdoutgain=-6.02";
 	my $src = $o->{dsdsrc} // '';
@@ -467,7 +453,7 @@ sub template_DSFUP {
 		                      : " --formatout=DSF --dsdrate=SQDSPDSD_$rate --dsdmax=SQDSPDSD_$rate";
 	};
 	my $text = "\n";
-	for my $input (_inputs($o)) {
+	for my $input (@INPUTS) {
 		my ( $in, $caps, $command, $kind ) = @$input;
 		next if $src eq 'untouched' && ( $in eq 'dsf' || $in eq 'wvpx' || ( $in eq 'dff' && $o->{dff} ) );
 		if ( ( $kind // '' ) eq 'dxd' ) {

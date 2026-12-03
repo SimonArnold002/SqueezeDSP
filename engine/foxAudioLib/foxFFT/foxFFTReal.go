@@ -150,9 +150,6 @@ type realFFTPlan struct {
 	postTw []complex128 // e^{-2πik/N} for k = 0..M, length M+1
 }
 
-// plan for N/2=2048 (used by the 4096-real plan)
-//var plan2048 = buildPlan(2048)
-
 var (
     realPlan256  = buildRealFFTPlan(RealFFTSize256)
     realPlan512  = buildRealFFTPlan(RealFFTSize512)
@@ -336,51 +333,6 @@ func RealFft(in []float64, out []complex128) error {
 		realPostProcess(work, out, plan)
 	} else {
 		realPostProcessGeneric(work, out, N)
-	}
-	return nil
-}
-
-// RealIfft performs an inverse FFT of N/2+1 complex bins, producing N real
-// samples.
-//
-//   - in  must have length N/2+1 (as produced by RealFft).
-//   - out must have length N; it receives the reconstructed real samples.
-//
-// Drop-in replacement for the inverse Fft call at the convolver boundary:
-//
-//	// Before:  Fft(complexBuf, true)
-//	// After:   RealIfft(halfComplexBuf, realSamples)
-func RealIfft(in []complex128, out []float64) error {
-	M := len(in) - 1 // N/2
-	N := M * 2
-	if err := checkLength("RealIfft input bins", N); err != nil {
-		return err
-	}
-	if len(out) < N {
-		return fmt.Errorf("RealIfft: out must have length >= %d, got %d", N, len(out))
-	}
-
-	plan := getRealPlan(N)
-
-	// Work buffer: N/2 complex samples — pooled.
-	wp := getWorkBuf(M)
-	work := (*wp)[:M]
-	defer putWorkBuf(M, wp)
-
-	// Pre-processing: invert the post-processing butterfly to recover Z[k].
-	if plan != nil {
-		realPreProcessInverse(in, work, plan)
-	} else {
-		realPreProcessInverseGeneric(in, work, N)
-	}
-
-	// Inverse complex FFT of size M.
-	ifft128(work)
-
-	// Unpack: x[2k] = Re(z[k]), x[2k+1] = Im(z[k]).
-	for k := 0; k < M; k++ {
-		out[2*k] = real(work[k])
-		out[2*k+1] = imag(work[k])
 	}
 	return nil
 }

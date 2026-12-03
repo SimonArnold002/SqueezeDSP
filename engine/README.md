@@ -31,6 +31,22 @@ named in `UPSTREAM`, plus the changes below. Only source is copied (`*.go`, `go.
   plugin's note `exact=1`) the end is decided at the stream's start and every stream, a held one too, is exactly its
   stated count; `--tail` plays a held stream's tail out on its own; `--flacseek=OFFSET` reads a remote FLAC's count
   from its URL after a seek. The WAV reader's "unknown size" note goes to stderr (it went into the audio).
+- **Code the engine never runs, removed** (2026-12-03, Simon: *"we should look to remove all dead code including foxs
+  want a clean code base"*). Fox's packages no build links: `Arc3Converter`, `foxAdapterDecoder`, `foxConvolver` (the
+  convolver before `foxConvolverPartition`), `foxConvolverAdapt` (its `HOR.Fft` calls no longer compiled),
+  `foxDSP`, `foxFFTHeartofRust`, `foxNormalizer`, `foxSignalGen`, `wavTest` (`foxAudioLib`); `LyrionDSPFilters`,
+  `LyrionTools` and `dsp_tester.go` (a second `main`) (`foxLyrionDSP`); the root `foxAudioLib.go`. In the packages the
+  engine links, the functions, types, fields and constants nothing reaches (Go's `deadcode` from `main`, then
+  `staticcheck`'s U1000 on every platform, then a search for every function's name, since both tools keep an
+  exported method a type might be called by through an interface: `EncodeDataOriginal`, `ConvolveFFT`,
+  `AmendFilterImpulse` and ten more had no caller), and Fox's tests of them, five of which no longer compiled
+  (`DecodeInput` and `DecodeSamples` take one argument). Fox's `maxGainFromPartitions` moved into `partition_test.go`, the reference
+  the tests compare `peakGain` with. Kept: `gipsyDSDEncoder/ntf.go` (only `TestGenerateTables` runs it, to remake
+  `tables.go`) and `gipsyUpsampler`'s `at`/`ph` (amd64's AVX2 path only). `go mod tidy` then dropped `gonum`, `gofft`,
+  `ktye/fft`, `yaml.v3`, `go-ffmpreg`, `wazero`, `x/sys` and a circular `foxLyrionDSP` requirement. The linux-x64
+  engine, compared function by function with line numbers and addresses set aside: the same code but for the two
+  intended changes (`main`'s write-only `terminated` flag, `Resampler`'s unused `debugLogged`). A file Fox later
+  changes that we removed shows in `merge-upstream.sh` as `MISSING`; `diff` now carries these removals too.
 - **A missing `}`** in `EncoderAdapter.EncodeData` (`foxAudioLib/foxAudioEncoder/foxAdapterEncoder`), the
   one compile error in Fox's committed source.
 - **A FIR impulse keeps its gain at any rate** (`foxAudioLib/foxResampler`, `ReadnResampleFile2Buffer`;
@@ -206,7 +222,7 @@ Tests of these three: `go test -run 'Scale|Cap|Resolve' ./LyrionDSPProcessAudio/
     OUT=/tmp/x sh engine/build.sh osx-arm64
 
 Go 1.25 or later. The settings are those of Fox's `Build-All.bat` (pure Go, `GOEXPERIMENT=jsonv2`, stripped),
-plus `-trimpath`. `GOTOOLCHAIN=local` means Go never downloads a toolchain. The two modules the source needs
+plus `-trimpath` and `GOEXPERIMENT=simd` (the amd64 engines' AVX2 kernels; `SIMD=0` builds without). `GOTOOLCHAIN=local` means Go never downloads a toolchain. The two modules the source needs
 come from the Go proxy as source, cached in `build/go`.
 
 ## The DSD encoder's spec bench

@@ -8,7 +8,6 @@ use File::Copy;
 use File::Spec::Functions qw(:ALL);
 use Slim::Utils::Network;
 use Slim::Utils::Prefs;
-#use Plugins::SqueezeDSP::Plugin qw($log $thisapp $pluginDataDir $pluginSettingsDataDir $pluginImpulsesDataDir $pluginMatrixDataDir $pluginTempDataDir);
 
 sub binaries {
     my $os = Slim::Utils::OSDetect::details();
@@ -48,7 +47,6 @@ sub binaries {
 
 sub setup_binary {
     my $class = shift;
-    #my $bin = $class->binaries();
     my $bin = binaries();
     Plugins::SqueezeDSP::Utils::debug("Fox plugin path: " . $bin . " binary");
     my $exec = catdir(Slim::Utils::PluginManager->allPlugins->{$Plugins::SqueezeDSP::Plugin::thisapp}->{'basedir'}, 'Bin', $bin);

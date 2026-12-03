@@ -61,13 +61,11 @@ func TestFoxWAVEncoder(t *testing.T) {
 	}
 
 	// Convert the buffer to 16-bit PCM data
-	//targetBitDepth := 16
 	pcmData, err := encoder.EncodeData(buffer)
 
 	if err != nil {
 		t.Fatalf("Error converting to PCM: %v", err)
 	}
-	//pcmData := actualResult.EncodedBuffer
 	// Compare the result with the expected PCM data
 
 	fmt.Println("Expected Byte array: ", expectedPCMData)
@@ -78,37 +76,7 @@ func TestFoxWAVEncoder(t *testing.T) {
 	}
 
 	// Print some information
-	//fmt.Printf("Test passed! PCM data matches the expected result.\n")
 
 	// Test EncodeWavData
 	// Create a buffer of test samples
-	/*
-		testSamples := [][]float64{0.5, -0.7, 0.8, -0.2}
-
-		// Set the expected result manually for testing purposes
-		expectedResult := foxWavEncoder.EncodedResult{
-
-			EncodedBuffer: []byte{
-				82, 73, 70, 70, 36, 0, 0, 0, 87, 65, 86, 69, 16, 0, 0, 0, 1, 0, 2, 0,
-				68, 172, 0, 0, 16, 177, 2, 0, 4, 0, 16, 0, 100, 97, 116, 97, 0, 0, 0, 0,
-			},
-			Err: nil,
-		}
-
-		// hardcoded as per Bard
-		//var expectedResult []byte = []byte{0x32, 0x7f, 0x32, 0x7f, 0x80, 0x8c, 0x80, 0x8c, 0xd0, 0x7f, 0xd0, 0x7f, 0xf0, 0xfd, 0xf0, 0xfd}
-		dataResult := encoder.EncodePCMData(testSamples, encoder.NumChannels)
-
-		fmt.Println("Expected Byte array:", expectedResult.EncodedBuffer)
-		fmt.Println("Actual Byte array:", dataResult.EncodedBuffer)
-		// Compare the actual result with the expected result
-		if !bytes.Equal(dataResult.EncodedBuffer, expectedResult.EncodedBuffer) {
-			//if !bytes.Equal(dataResult.EncodedBuffer, expectedResult.EncodedBuffer) {
-			t.Errorf("EncodeWavData result does not match expected result")
-		}
-
-		if dataResult.Err != nil {
-			t.Fatalf("EncodeWavData failed with error: %v", dataResult.Err)
-		}
-	*/
 }

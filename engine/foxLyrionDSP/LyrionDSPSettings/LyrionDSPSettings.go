@@ -111,8 +111,8 @@ Options:
                       player's PCM target, the converter's 705600 for DSF out), by the engine's own filters
   --upfilter=CD,HIRES With --upsample: the filter for a source at 48 kHz and under, then for one above (each
                       Kaiser short-, long- or xlong-, Gaussian gauss-short-, gauss-medium- or gauss-long-,
-                      halfband- or slow-, then lin, int or min; or nonring; one value: both; default
-                      short-int,short-lin)
+                      halfband- or slow-, then lin, int80, int70, int or min; or nonring; one value: both;
+                      default short-int80,short-lin)
   --debug           Enable debug logging
 
 
@@ -202,10 +202,9 @@ func LoadAppSettings(filePath string) (*AppSettings, error) {
 
 // Arguments holds the command-line arguments for the application.
 type Arguments struct {
-	AppName       string
-	ClientID      string
-	CleanClientID string
-	//IsRawIn         bool
+	AppName         string
+	ClientID        string
+	CleanClientID   string
 	InputFormat     string
 	OutputFormat    string
 	BigEndian       bool
@@ -355,7 +354,7 @@ func parseMinSec(s string) (time.Duration, error) {
 func parseArgs(args *Arguments) error {
 	args.OutBits = 24
 	args.DSDCutoff = 30000 // Roon's "recommended"; the plugin passes its own
-	// Add this block to find the --input argument and its value
+	// find the --input argument and its value
 	for i := 1; i < len(os.Args); i++ {
 		if os.Args[i] == "--input" && i+1 < len(os.Args) {
 			args.InPath = os.Args[i+1]
@@ -589,40 +588,6 @@ func convertSkipTimeToDuration(args *Arguments) error {
 	totalSeconds := float64(minutes)*60 + secondsFloat
 	args.StartTime = time.Duration(totalSeconds * float64(time.Second))
 
-	return nil
-}
-
-func convertSkipTimeToDurationOld(args *Arguments) error {
-	if args.skipTime == "" {
-		return nil // No skip time provided
-	}
-
-	parts := strings.Split(args.skipTime, ":")
-	if len(parts) != 2 && len(parts) != 3 {
-		return fmt.Errorf("invalid format")
-	}
-
-	minutes, err := strconv.Atoi(parts[0])
-	if err != nil {
-		return fmt.Errorf("invalid minutes: %w", err)
-	}
-
-	seconds, err := strconv.Atoi(parts[1])
-	if err != nil {
-		return fmt.Errorf("invalid seconds: %w", err)
-	}
-
-	duration := time.Duration(minutes)*time.Minute + time.Duration(seconds)*time.Second
-
-	if len(parts) == 3 {
-		fraction, err := strconv.ParseFloat(parts[2], 64)
-		if err != nil {
-			return fmt.Errorf("invalid fraction: %w", err)
-		}
-		duration += time.Duration(fraction * float64(time.Second))
-	}
-
-	args.StartTime = duration
 	return nil
 }
 

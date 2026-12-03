@@ -16,8 +16,6 @@ import (
 	"github.com/Foxenfurter/foxAudioLib/foxAudioEncoder/foxWavEncoder"
 )
 
-const packageName = "foxAdapterEncoder"
-
 type EncoderAdapter struct {
 	SampleRate          int
 	NumChannels         int

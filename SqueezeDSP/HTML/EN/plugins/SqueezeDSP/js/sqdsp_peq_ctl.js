@@ -306,15 +306,6 @@ function AddPEQBand() {
     rebuildPEQUI('peqContainer');
 }
 
-function DelPEQBand() {
-    const client = SqueezeDSPData.Client;
-    if (client.Filters && client.Filters.length > 0) {
-        client.Filters.pop();
-        rebuildPEQUI('peqContainer');
-    }
-    LocalChanged('Filters');
-}
-
 function deleteFilterByIndex(index) {
     if (!SqueezeDSPData.Client.Filters) return;
     
@@ -450,21 +441,6 @@ function NewFieldValue(FieldName, myEl) {
     LocalChanged(FieldName);
 }
 
-function GetCurrentPlayerSettings() {
-    var myplayerconfigfile = myPlayer.value + '.settings.json';
-    myplayerconfigfile = myplayerconfigfile.replaceAll(":", "_"); 
-    SqueezeDSPSelectValue('Preset', myplayerconfigfile, LocalUpdateSettings);
-}
-
-function Initialise() {
-    SqueezeDSPGetList(LocalBuildLists);
-    SqueezeDSPGetSettings(LocalUpdateSettings);
-}
-
-function control_check() {
-    DisplayAlert('connecting to', 'control lib');
-}
-
 function convertValue(key, value) {
     const numericKeys = [
         'Frequency', 'Gain', 'Slope', 
@@ -507,9 +483,4 @@ function log2LinearMapper(value) {
     const sliderPosition = minLinear + (logValue * (maxLinear - minLinear));
     
     return sliderPosition;
-}
-
-function positionFreqSlider(elementname, value) {
-    var myObj = document.getElementById(elementname);
-    myObj.value = log2LinearMapper(value);
 }

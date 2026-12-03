@@ -98,9 +98,4 @@ func TestRMSGainCarriers(t *testing.T) {
 	if back[0].RMSGain != pc.RMSGain {
 		t.Errorf("InitForStreaming on a cached filter changed RMSGain: %v -> %v", pc.RMSGain, back[0].RMSGain)
 	}
-	// AmendFilterImpulse on a filter that knows its rate stays in band
-	pc.AmendFilterImpulse(lowpass(384000, 23000, 9601))
-	if math.Abs(db(pc.RMSGain)) > 0.05 {
-		t.Errorf("AmendFilterImpulse: RMSGain %.3f dB, want ~0 (in band)", db(pc.RMSGain))
-	}
 }

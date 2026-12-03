@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
-	"strconv"
 )
 
 // Structure holds basic information about the Samples to be encoded
@@ -22,11 +21,11 @@ type FoxEncoder struct {
 	Size        int64
 	prng        *rand.Rand
 	ditherready bool
-	ditherState []float64  // Per-channel error feedback (for noise shaping)
-	ditherScale float64    // Precomputed dither amplitude
-	noiseCoeff  float64    // Noise shaping feedback coefficient
-	Peak        float64    // Peak value of the signal
-	FormatType  FormatType // Add this field
+	ditherState []float64 // Per-channel error feedback (for noise shaping)
+	ditherScale float64   // Precomputed dither amplitude
+	noiseCoeff  float64   // Noise shaping feedback coefficient
+	Peak        float64   // Peak value of the signal
+	FormatType  FormatType
 }
 
 type FormatType int
@@ -38,9 +37,7 @@ const (
 )
 
 const maxValue32Bit = 2147483647.0
-const minValue32Bit = -2147483648.0
 const maxValue24Bit = 8388607.0
-const minValue24Bit = -8388608.0
 const maxValue16Bit = 32767.0
 const minValue16Bit = -32768.0
 
@@ -56,10 +53,6 @@ func (we *FoxEncoder) InitDither() {
 
 func (we *FoxEncoder) SetFormatType(formatType FormatType) {
 	we.FormatType = formatType
-}
-
-func (we *FoxEncoder) GetFormatType() FormatType {
-	return we.FormatType
 }
 
 func (we *FoxEncoder) GetPeak() float64 {
@@ -153,86 +146,6 @@ func (we *FoxEncoder) EncodeHeader() ([]byte, error) {
 
 	return headerBuffer.Bytes(), nil
 }
-func (we *FoxEncoder) EncodeDataOriginal(buffer [][]float64) ([]byte, error) {
-	// Calculate the total number of samples across all channels
-	totalSamples := len(buffer[0]) // Assuming all channels have the same number of samples
-	numChannels := we.NumChannels
-	if len(buffer) != numChannels {
-		return nil, errors.New("foxwavencoder: number of channels in the buffer: " + strconv.Itoa(len(buffer)) + " doesn't match the specified number of channels: " + strconv.Itoa(numChannels))
-	}
-
-	// Create a buffer to accumulate encoded samples
-	encodedBuffer := new(bytes.Buffer)
-
-	for i := 0; i < totalSamples; i++ {
-		//fmt.Println("foxWavEncoder: ", i)
-		for channel := 0; channel < numChannels; channel++ {
-			sample := math.Max(-1.0, math.Min(1.0, buffer[channel][i]))
-			var sampleBytes []byte
-
-			switch we.BitDepth {
-			case 16:
-				sampleBytes = we.convertTo16BitSample(sample)
-			case 24:
-				sampleBytes = we.convertTo24BitSample(sample)
-			case 32:
-				sampleBytes = we.convertTo32BitSample(sample)
-			}
-
-			encodedBuffer.Write(sampleBytes)
-		}
-	}
-	//fmt.Println("foxWavEncoder: Finished Encoding Buffer.")
-	// Return the result directly
-	return encodedBuffer.Bytes(), nil
-}
-
-func (we *FoxEncoder) convertTo16BitSample(sample float64) []byte {
-	//const bitDepth int = 16
-
-	// Scale the sample to the range of 16-bit signed integers
-	scaledValue := sample * float64(maxValue16Bit)
-	// Round to the nearest integer
-	roundedValue := int16(math.Round(scaledValue))
-
-	// Clip the value to the valid range
-	clippedValue := int16(math.Max(float64(minValue16Bit), math.Min(float64(maxValue16Bit), float64(roundedValue))))
-
-	// Convert the clipped value to a byte array in little-endian format
-	return []byte{
-		byte(clippedValue & 0xFF),
-		byte((clippedValue >> 8) & 0xFF),
-	}
-}
-
-// convertTo24BitSample converts a float64 sample to 24-bit PCM.
-func (we *FoxEncoder) convertTo24BitSample(sample float64) []byte {
-
-	// Combine scaling, rounding, and clipping in one step with integer math
-	intValue := int32(math.Max(math.Min(math.Round(sample*float64(maxValue24Bit)), float64(maxValue24Bit)), float64(minValue24Bit)))
-
-	// Efficient bitwise conversion using shifts and masks
-	return []byte{
-		byte(intValue & 0xFF),
-		byte((intValue >> 8) & 0xFF),
-		byte((intValue >> 16) & 0xFF),
-	}
-}
-
-// convertTo32BitSample converts a float64 sample to 32-bit PCM.
-func (we *FoxEncoder) convertTo32BitSample(sample float64) []byte {
-
-	// Combine scaling, rounding, and clipping in one step
-	intValue := int32(math.Max(math.Min(math.Round(sample*float64(maxValue32Bit)), float64(maxValue32Bit)), float64(minValue32Bit)))
-
-	// Convert to byte array in little-endian format using bitwise operations
-	return []byte{
-		byte(intValue & 0xFF),
-		byte((intValue >> 8) & 0xFF),
-		byte((intValue >> 16) & 0xFF),
-		byte((intValue >> 24) & 0xFF),
-	}
-}
 
 // Encodes WAV and PCM data to 16, 24, or 32 bit with dithering
 func (we *FoxEncoder) EncodeData(buffer [][]float64) ([]byte, error) {
@@ -304,9 +217,7 @@ func (we *FoxEncoder) EncodeData(buffer [][]float64) ([]byte, error) {
 		for i := 0; i < totalSamples; i++ {
 			basePos := i * numChannels * bytesPerSample
 			for ch := 0; ch < numChannels; ch++ {
-				//pos := (i*numChannels + ch) * bytesPerSample
 				pos := basePos + ch*bytesPerSample
-				//sample := math.Max(-1.0, math.Min(1.0, buffer[ch][i]))
 				sample := buffer[ch][i]
 				// get max level for reporting
 				absval = math.Abs(sample)
@@ -327,7 +238,6 @@ func (we *FoxEncoder) EncodeData(buffer [][]float64) ([]byte, error) {
 					scaled = max - 1
 				}
 
-				//	scaled = math.Max(min, math.Min(max-1, scaled)) // -32768 to 32767
 				quantized := scaled * invMax
 
 				// Update error state
@@ -343,9 +253,7 @@ func (we *FoxEncoder) EncodeData(buffer [][]float64) ([]byte, error) {
 		for i := 0; i < totalSamples; i++ {
 			basePos := i * numChannels * bytesPerSample
 			for ch := 0; ch < numChannels; ch++ {
-				//pos := (i*numChannels + ch) * bytesPerSample
 				pos := basePos + ch*bytesPerSample
-				//sample := math.Max(-1.0, math.Min(1.0, buffer[ch][i]))
 				sample := buffer[ch][i]
 				// get max level for reporting
 				absval = math.Abs(sample)
@@ -365,14 +273,10 @@ func (we *FoxEncoder) EncodeData(buffer [][]float64) ([]byte, error) {
 		}
 	case we.FormatType == FormatPCM && we.BitDepth == 32:
 		max := maxValue32Bit // 2^31 (not 2147483647!)
-		//min := minValue32Bit
-		//invMax := 1.0 / max
 		for i := 0; i < totalSamples; i++ {
 			basePos := i * numChannels * bytesPerSample
 			for ch := 0; ch < numChannels; ch++ {
-				//pos := (i*numChannels + ch) * bytesPerSample
 				pos := basePos + ch*bytesPerSample
-				//sample := math.Max(-1.0, math.Min(1.0, buffer[ch][i]))
 				sample := buffer[ch][i]
 				// get max level for reporting
 				absval = math.Abs(sample)

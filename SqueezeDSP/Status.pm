@@ -360,7 +360,7 @@ sub _engineUp {
     return undef if defined $rate && $rate == $a->{upsample};
     my @f = map { lc } split /,/, ( $a->{upfilter} // '' ), -1;
     @f = ( $f[0] ) x 2 if @f == 1;
-    @f = ( 'short-int', 'short-lin' ) unless @f == 2 && !grep { !/^$FILTER$/ } @f;
+    @f = ( 'short-int80', 'short-lin' ) unless @f == 2 && !grep { !/^$FILTER$/ } @f;
     my $f = ( defined $rate && $rate > 48000 ) ? $f[1] : $f[0];
     $f = 'short-' . ( $f =~ /-($PHASE)$/ ? $1 : 'lin' ) if defined $rate && $rate > $a->{upsample} && $f =~ /^(?:halfband|slow|nonring)\b/;
     my ( $fam, $len, $ph ) = $f eq 'nonring' ? ( 'nonring', undef, undef )

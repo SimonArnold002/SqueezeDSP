@@ -17,12 +17,10 @@ import (
 	"sync"
 	"time"
 
-	//	"github.com/Foxenfurter/foxAudioLib/foxAudioDecoder/foxAdapterDecoder"
 	"github.com/Foxenfurter/foxAudioLib/foxAudioDecoder/foxWavReader"
 	"github.com/Foxenfurter/foxAudioLib/foxAudioDecoder/gipsyDSDReader"
 	"github.com/Foxenfurter/foxAudioLib/foxLog"
 
-	//"github.com/Foxenfurter/foxAudioLib/foxLog"
 	"github.com/Foxenfurter/foxAudioLib/foxUtils"
 )
 
@@ -37,10 +35,8 @@ type AudioDecoder struct {
 	Type        string
 	Filename    string
 	File        io.Reader
-	//FFmpegPath     string // add this
-	WavDecoder *foxWavReader.WavReader
-	//AdapterDecoder *foxAdapterDecoder.AdapterDecoder
-	StartTime time.Duration
+	WavDecoder  *foxWavReader.WavReader
+	StartTime   time.Duration
 
 	TargetFrameSize int
 	TotalSamples    int64
@@ -93,7 +89,6 @@ func (myDecoder *AudioDecoder) Initialise() error {
 	}
 
 	// Normalize behavior with buffering
-	//myDecoder.File = bufio.NewReader(r)
 	myDecoder.File = bufio.NewReaderSize(r, 512*1024)
 
 	// Initialize decoder based on type
@@ -160,25 +155,6 @@ func (myDecoder *AudioDecoder) Initialise() error {
 			myDecoder.TargetFrameSize = myDecoder.SampleRate / 10
 		}
 		myDecoder.WavDecoder.TargetFrameSize = myDecoder.TargetFrameSize
-
-		/*ffmpegPath := myDecoder.FFmpegPath
-		if ffmpegPath == "" {
-			ffmpegPath = "ffmpeg"
-		}
-
-		adapter := &foxAdapterDecoder.AdapterDecoder{
-			DebugFunc:  myDecoder.DebugFunc,
-			Input:      r,
-			FFmpegPath: ffmpegPath,
-		}
-
-		if err := adapter.StartAdapter(myDecoder.SampleRate, myDecoder.NumChannels, myDecoder.StartTime); err != nil {
-			return fmt.Errorf("%s:%s:failed to start decoder: %w", packageName, functionName, err)
-		}
-
-		myDecoder.AdapterDecoder = adapter
-		myDecoder.File = nil // Clear the file reference since the adapter is now handling the input
-		// */
 
 	}
 
@@ -283,10 +259,6 @@ func (myDecoder *AudioDecoder) ConfigureFrameSize(mode foxUtils.ProcessingMode) 
 	if myDecoder.DSDReader != nil {
 		myDecoder.DSDReader.TargetFrameSize = myDecoder.TargetFrameSize
 	}
-	/*	if myDecoder.AdapterDecoder != nil {
-			myDecoder.AdapterDecoder.TargetFrameSize = myDecoder.TargetFrameSize
-		}
-	*/
 }
 
 func (myDecoder *AudioDecoder) Close() error {
@@ -294,10 +266,6 @@ func (myDecoder *AudioDecoder) Close() error {
 	if myDecoder.DSDReader != nil {
 		return myDecoder.DSDReader.Close()
 	}
-	// Adapter case — r is owned by the adapter, nothing to close here
-	/*if myDecoder.AdapterDecoder != nil {
-		return nil
-	}*/
 	if myDecoder.File != nil {
 		myDecoder.debug(packageName + ":" + functionName + ": Closing file handle for: " + myDecoder.Filename)
 		if f, ok := myDecoder.File.(*os.File); ok {
@@ -322,19 +290,6 @@ func (myDecoder *AudioDecoder) DecodeSamples(DecodedSamplesChannel chan [][]floa
 	myDecoder.RawPeak = myDecoder.WavDecoder.RawPeak
 	return err
 
-	/*switch strings.ToUpper(myDecoder.Type) {
-	case "WAV", "PCM":
-		err := myDecoder.WavDecoder.DecodeInput(DecodedSamplesChannel)
-		myDecoder.TotalSamples = myDecoder.WavDecoder.TotalSamples
-		myDecoder.RawPeak = myDecoder.WavDecoder.RawPeak
-		return err
-
-	default:
-		err := myDecoder.AdapterDecoder.DecodeInput(DecodedSamplesChannel)
-		myDecoder.TotalSamples = myDecoder.AdapterDecoder.TotalSamples
-		myDecoder.RawPeak = myDecoder.AdapterDecoder.RawPeak
-		return err
-	}*/
 }
 
 // Simple file loader, returns a buffer with samples
@@ -405,84 +360,6 @@ func (myInputDecoder *AudioDecoder) LoadFiletoSampleBuffer(inputFile string, fil
 	}
 	return outputSamples, nil
 } // <-- LoadFiletoBuffer ends here
-
-// Some functions for identifying the most common audio formats from the header in the bytestream under 1000 bytes needed.
-func identifyFormat(data []byte) string {
-	// Define format checks with offset and magic bytes
-	type formatCheck struct {
-		offset  int
-		pattern []byte
-		format  string
-	}
-
-	checks := []formatCheck{
-		// WAV/RIFF
-		{0, []byte{0x52, 0x49, 0x46, 0x46}, "WAV"},
-		// MP3 with ID3 tag
-		{0, []byte{0x49, 0x44, 0x33}, "MP3"},
-		// FLAC
-		{0, []byte{0x66, 0x4C, 0x61, 0x43}, "FLAC"},
-		// AIFF ("FORM" at 0, then "AIFF" at 8)
-		{0, []byte{0x46, 0x4F, 0x52, 0x4D}, "AIFF"},
-		// Ogg
-		{0, []byte{0x4F, 0x67, 0x67, 0x53}, "Ogg"},
-		// WMA/ASF GUID (first 16 bytes)
-		{0, []byte{0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62, 0xCE, 0x6C}, "WMA"},
-		// M4A (MP4) - "ftyp" at offset 4
-		{4, []byte{0x66, 0x74, 0x79, 0x70}, "ftyp"},
-		// APE - "MAC " at start
-		{0, []byte{0x4D, 0x41, 0x43, 0x20}, "APE"},
-		// MIDI - "MThd" at 0
-		{0, []byte{0x4D, 0x54, 0x68, 0x64}, "MIDI"},
-		// AMR - "#!AMR"
-		{0, []byte{0x23, 0x21, 0x41, 0x4D, 0x52}, "AMR"},
-		// AU - ".snd"
-		{0, []byte{0x2E, 0x73, 0x6E, 0x64}, "AU"},
-	}
-
-	var format string
-
-	for _, check := range checks {
-		end := check.offset + len(check.pattern)
-		if end > len(data) {
-			continue
-		}
-		if compareBytes(data[check.offset:end], check.pattern) {
-			return check.format // Corrected: return the found format immediately
-		}
-	}
-
-	if format == "ftyp" {
-		if len(data) >= 12 {
-			brand := data[8:12]
-			if compareBytes(brand, []byte{0x6D, 0x70, 0x34, 0x32}) || compareBytes(brand, []byte{0x6D, 0x34, 0x61, 0x20}) {
-				return "M4A"
-			} else {
-				return "MP4"
-			}
-		}
-	}
-
-	// Fallback for MP3 without ID3 tag (check frame sync)
-	if len(data) >= 2 && data[0] == 0xFF && (data[1]&0xE0) == 0xE0 {
-		return "MP3"
-	}
-
-	return "Unknown"
-}
-
-// Example compareBytes function (assumed to be correctly implemented)
-func compareBytes(a, b []byte) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i, v := range a {
-		if v != b[i] {
-			return false
-		}
-	}
-	return true
-}
 
 // Function to handle debug calls, allowing for different logging implementations
 func (myDecoder *AudioDecoder) debug(message string) {

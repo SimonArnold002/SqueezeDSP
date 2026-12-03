@@ -1,6 +1,5 @@
 package Plugins::SqueezeDSP::Configuration;
 use strict;
-use File::Spec::Functions qw(:ALL);
 use Slim::Player::TranscodingHelper;
 use Plugins::SqueezeDSP::Utils;
 use Plugins::SqueezeDSP::TemplateConfig;
@@ -9,21 +8,14 @@ use Plugins::SqueezeDSP::Upsample;
 # the state of a client whose section holds markers only: DSP off, or not connected
 use constant STATE_OFF => 'dsp=off';
 
-my %_initInProgress = ();
-my $_conversionTablesClean = 0;
 # each rewrite's own temporary file (initConfiguration)
 my $_confWrites = 0;
 
 # ------ configuration helpers ------
 sub initConfiguration {
     my $client = shift;
-	#my $clientId = $client->id();
     Plugins::SqueezeDSP::Utils::debug( "client " . $client->id() ." name " . $client->name ." initializing" );
 
- 	#return if $_initInProgress{$clientId};
-    #$_initInProgress{$clientId} = 1;
-
-	$Plugins::SqueezeDSP::Plugin::fatalError = undef;
     my $upgradeReason = '';
     my @origLines;
     my @clientIDs = sort map { $_->id() } Slim::Player::Client::clients();
@@ -243,7 +235,6 @@ sub clientState {
     # rewrites the rules
     my @state = ( 'dsp=on', "out=$out", @up, 'model=' . modelSlot($client), 'dxd=' . dxdTarget( $client, $spec, $out ),
                   'dxr=' . dsdTool() );
-    push @state, 'tidal=on' if tidalEnabled();
     # the static A/B diagnostic (no UI): the engine encodes FLAC itself, as 0.1.71 did
     push @state, 'path=engine' if defined $prefs->{OutputPath} && $prefs->{OutputPath} eq 'engine';
     # native DSD out: its own rule and dsf first in the list, and the DSP's rate there (dsdOutDSP), so turning it on or
@@ -333,10 +324,6 @@ sub dsdTool {
     return 'soxr' if Plugins::SqueezeDSP::Upsample::soxr();
     return 'swr'  if Plugins::SqueezeDSP::Upsample::ffmpegPath();
     return encoderPath('dsdplay') ? 'dsdplay' : 'sox';
-}
-
-sub tidalEnabled {
-    return Slim::Utils::PluginManager->isEnabled('Plugins::TIDAL::Plugin') ? 1 : 0;
 }
 
 # The player's settings ({} when it has none yet)
@@ -793,7 +780,6 @@ sub upgradePrefs
 				Revision   => 0
 			};
 			Plugins::SqueezeDSP::Utils::SaveJSONFile ($myDefault, $myJSONFile );
-			#Plugins::SqueezeDSP::Utils::defaultPrefs( $client );
 		}
 
 		my $myConfig = Plugins::SqueezeDSP::Utils::LoadJSONFile ($myJSONFile);
@@ -832,8 +818,7 @@ sub template {
     # DSD is decoded by DSDPlayer's dsdplay or LMS's sox where the server has no ffmpeg; MP3 at a Bitrate Limiting is
     # encoded at it
     my $dsd = dsdTool();
-    my %opts = ( dsd => ( $dsd eq 'dsdplay' || $dsd eq 'sox' ) ? $dsd : 'ffmpeg',
-        dsdEngine => dsdEngine( $client, $up, $format ), tidal => tidalEnabled() );
+    my %opts = ( dsd => ( $dsd eq 'dsdplay' || $dsd eq 'sox' ) ? $dsd : 'ffmpeg', dsdEngine => dsdEngine( $client, $up, $format ) );
     $opts{kbps} = mp3Limit( $client, $format ) if defined $client;
     if ( $format eq 'DSF' && defined $client ) {
         $opts{dsdp} = dsdOutDSP( clientPrefs($client) );

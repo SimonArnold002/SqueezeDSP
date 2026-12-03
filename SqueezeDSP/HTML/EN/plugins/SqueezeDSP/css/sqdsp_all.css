@@ -139,24 +139,6 @@ header output span {
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
 }
 
-.theme-indicator {
-  display: inline-block;
-  padding: 5px 15px;
-  border-radius: 20px;
-  font-size: 14px;
-  font-weight: bold;
-  background: #e0f7fa;
-  color: #00838f;
-}
-
-.instructions {
-  background: #e3f2fd;
-  padding: 15px;
-  border-radius: 8px;
-  margin-top: 20px;
-  font-size: 14px;
-}
-
 .localAlert {
   position: fixed;
   border-style: solid;
@@ -258,10 +240,6 @@ header output span {
   padding-right: 10px;
 }
 
-.rowTitleLong {
-  width: 30%;
-}
-
 .rowBody {
   width: auto;
   position: relative;
@@ -276,21 +254,11 @@ header output span {
   padding-right: 5px;
 }
 
-.rowSwitch {
-  width: 10%;
-}
-
 .infoTitle {
     padding-left: 10px;
     text-align: left;
     color: inherit;
     font-size: 10pt;
-}
-
-.custom-select-container {
-  width: 95% !important;
-  max-width: 95% !important;
-  position: relative;
 }
 
 
@@ -378,11 +346,6 @@ input[type="range"]:focus::-moz-range-thumb {
   transition: background-color 0.2s;
 }
 
-#control_FIRStrength.at-zero #FIRStrength::-webkit-slider-thumb,
-#control_FIRStrength.at-zero #FIRStrength::-moz-range-thumb {
-  background-color: #aaa;
-}
-
 /* Slider bubble tooltip */
 .bubble {
   background: transparent;
@@ -437,14 +400,6 @@ input[type="range"]:focus::-moz-range-thumb {
   width: 95%;
 }
 
-.sqdsp-readonly {
-  outline: none;
-  border: none;
-  border-style: none;
-  background-color: initial;
-  text-align: right;
-}
-
 /* Number/output fields */
 input[type=number] { text-align: right; }
 input[type=text]   { text-align: left; }
@@ -488,17 +443,6 @@ input[type="button"] {
   border: 2px solid RoyalBlue;
   color: black;
 }
-
-.Boring    { background-color: initial; }
-
-.Highlight {
-  background-color: lime !important;
-  animation-name: showchange;
-  animation-duration: 4s;
-}
-
-.text-right { text-align: right; }
-.text-left  { text-align: left; }
 
 
 /* =============================================================
@@ -622,8 +566,6 @@ input[type="button"] {
   border: 2px solid MediumSeaGreen !important;
 }
 
-.clear-all-btn { margin-left: auto; }
-
 
 /* =============================================================
    7. TOGGLE SWITCHES
@@ -664,19 +606,12 @@ input[type="button"] {
   background: MediumSeaGreen;
 }
 
-/* Blue — UI section visible (section collapse toggles) */
-.Check:checked + .toggle-section {
-  background: RoyalBlue;
-}
-
-.Check:checked + .Toggle:after,
-.Check:checked + .toggle-section:after {
+.Check:checked + .Toggle:after {
   left: calc(100% - 2px);
   transform: translateX(-100%);
 }
 
-.Toggle:active:after,
-.toggle-section:active:after {
+.Toggle:active:after {
   width: 24px;
 }
 
@@ -1077,8 +1012,6 @@ input[type="button"] {
 }
 
 
-.clipping-possible { background-color: yellow; }
-
 
 /* =============================================================
    11. AUTOEQ DROPDOWN
@@ -1248,11 +1181,6 @@ input[type="button"] {
   header  { border-bottom-color: #333; }
   h1      { color: #f0f0f0; }
 
-  .theme-indicator {
-    background: #004d40;
-    color: #80cbc4;
-  }
-
   .panel {
     background: #1e1e1e;
     box-shadow: 0 4px 6px rgba(0, 0, 0, 0.4);
@@ -1262,8 +1190,6 @@ input[type="button"] {
     color: #64b5f6;
     border-bottom-color: #64b5f6;
   }
-
-  .instructions { background: #0d47a1; }
 
   #peqGraphContainer,
   #peqContainer {
@@ -1383,8 +1309,7 @@ input[type="button"] {
     height: 16px;
     border-radius: 16px;
   }
-  .Check:checked + .Toggle:after,
-  .Check:checked + .toggle-section:after {
+  .Check:checked + .Toggle:after {
     left: calc(100% - 2px);
   }
 
@@ -1496,10 +1421,6 @@ input[type="button"] {
 /* a choice whose buttons are all one width (Precision, Passband) */
 .filter-group.sqdsp-even .filter-type { min-width: 4.8em; justify-content: center; box-sizing: border-box; }
 
-/* a setting's one-line description, beside its switch (wraps under it on a phone) */
-.sqdsp-desc { font-size: 12px; opacity: 0.85; line-height: 1.4; white-space: normal; margin-left: 6px; }
-.checkbox-row:has(.sqdsp-desc) { flex-wrap: wrap; width: auto; }
-
 /* a choice button's radio is hidden: no Material icon glyph on it (until the icon font loads that
    glyph is its name in text, ~270px wide, and widens the page) */
 .filter-group input[type="radio"]::before,
@@ -1524,7 +1445,6 @@ input[type="button"] {
   .full-label { display: inline; }
   .abbr-label { display: none; }
 
-  .custom-select-opener, .custom-select-option { font-size: 12px !important; }
 }
 
 @media (max-width: 600px) {

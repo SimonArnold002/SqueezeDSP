@@ -64,8 +64,7 @@ type AudioProcessor struct {
 	Crossfeed         *foxFilters.CrossfeedProcessor
 	crossfeedState    *foxFilters.CrossfeedState
 	CombinedGain      float64
-	//FIRStrengthNorm   float64
-	ChannelGains []float64
+	ChannelGains      []float64
 	// the converter (SqueezeDSP fork): a PCM source upsampled here, before the DSP, to --upsample (gipsyUpsampler).
 	// ProcRate is the rate the DSP and the encoder run at: the decoder's, or --upsample's.
 	Upsampler *gipsyUpsampler.Upsampler
@@ -95,7 +94,7 @@ type DSPResidualsCache struct {
 	DelayBuffers      *foxFilters.Delay // Full delay buffers for all channels
 	ConvolverStates   [][]byte          // Full encoded state
 	PreviousAlbumGain *float64          //
-	PreviousAlbumID   string            // *** NEW *** Album ID of the previous track, for remote album detection
+	PreviousAlbumID   string            // Album ID of the previous track, for remote album detection
 	CrossfeedState    *foxFilters.CrossfeedState
 	// (SqueezeDSP fork, gapless.go) in note mode: Held, the track kept its stages' state for the next one (a track that
 	// nothing follows played it out); the stages' own states besides Fox's
@@ -111,8 +110,8 @@ type DSPResidualsCache struct {
 	// tails): a next track at another source rate plays this one's end out first (gapless.go playOutLast)
 	Gate                                bool
 	GateIn, GateCut, GateBase, GateTail int64
-	Pending         [][]float64
-	EncBits         int64
+	Pending                             [][]float64
+	EncBits                             int64
 	// (tail.go) the held track's input, so --tail can open an empty one of the same kind: "pcm" or "dsd", the rate the
 	// decoder handed on (a DSD source's decode rate), a DSD source's own DSD rate
 	InKind    string
@@ -259,7 +258,6 @@ func (ap *AudioProcessor) ResolveReplayGain() {
 
 	currentAlbumGain := ap.ReplayGainData.AlbumGain
 	nextAlbumGain := ap.ReplayGainData.NextAlbumGain
-	// *** NEW HELPER (local to the switch) ***
 	// albumIDMatch is true when the current track carries an album identifier and
 	// that identifier is shared with either the previous or next track.
 	// Used to detect album context for remote tracks that lack embedded album gain.
@@ -280,7 +278,7 @@ func (ap *AudioProcessor) ResolveReplayGain() {
 			gainSource = "default (no track gain)"
 		}
 		ap.PreviousAlbumGain = nil
-		ap.PreviousAlbumID = "" // add this
+		ap.PreviousAlbumID = ""
 
 	case 2:
 		if currentAlbumGain != nil && ap.ReplayGainData.AlbumMatch {
@@ -288,7 +286,7 @@ func (ap *AudioProcessor) ResolveReplayGain() {
 			peak = albumPeak(ap.ReplayGainData)
 			gainSource = "album (strict match)"
 			ap.PreviousAlbumGain = currentAlbumGain
-		} else if albumIDMatch { // *** MISSING - needs to be added here ***
+		} else if albumIDMatch {
 			ap.ReplayGain = ap.DefaultReplayGain
 			gainSource = "default (album context via ID, no gain data)"
 			ap.PreviousAlbumGain = nil
@@ -327,8 +325,8 @@ func (ap *AudioProcessor) ResolveReplayGain() {
 			ap.PreviousAlbumID = ap.ReplayGainData.AlbumID //
 		} else {
 			// currentAlbumGain == nil
-			// *** NEW: if album ID links this track to a neighbour, use default gain
-			//         so the whole album gets the same attenuation ***
+			// if album ID links this track to a neighbour, use default gain
+			// so the whole album gets the same attenuation
 			if albumIDMatch {
 				ap.ReplayGain = ap.DefaultReplayGain
 				gainSource = "default (album context via ID, no gain data)"
@@ -341,7 +339,6 @@ func (ap *AudioProcessor) ResolveReplayGain() {
 				gainSource = "default (no gain data)"
 			}
 			ap.PreviousAlbumGain = nil
-			// *** NEW ***
 			ap.PreviousAlbumID = ap.ReplayGainData.AlbumID
 		}
 	}
@@ -390,8 +387,6 @@ func fmtGain(f *float64) string {
 // PrepareChannelGains resolves ReplayGain and computes the per-channel gain scalars.
 // Call at the end of Initialize(), after convolvers are populated.
 // mergeChannels reads ap.ChannelGains directly.
-const targetPeakLevel = 0.891 // -1 dBfs ceiling
-
 func (ap *AudioProcessor) PrepareChannelGains() {
 	const functionName = "PrepareChannelGains"
 	errorText := fmt.Sprintf("%s:%s", packageName, functionName)
@@ -467,14 +462,6 @@ func linearToDBFS(linear float64) float64 {
 	return 20 * math.Log10(linear)
 }
 
-func requiresAdapter(format string) bool {
-	switch strings.ToUpper(format) {
-	case "WAV", "PCM": // Most formats need the adapter, but WAV/PCM can be handled natively by the encoder without Adapter
-		return false
-	}
-	return true
-}
-
 // Initialize Audio Headers and create the convolvers and populate any tails data from previous runs
 // The signal block length is calculated in DSP Filters combine filters function
 
@@ -547,22 +534,9 @@ func (ap *AudioProcessor) Initialize() error {
 		ap.Decoder.EndTime = ap.Args.EndTime
 	case "WAV":
 		ap.Decoder.Type = "WAV"
-		/*default:
-		// All other formats (FLAC, MP3, AAC, OGG, etc.) go through FFmpeg adapter
-		// FFmpeg detects the format automatically from the stream
-		ap.Decoder.Type = inputFormat
-		ap.Decoder.SampleRate = ap.Args.InputSampleRate
-		ap.Decoder.NumChannels = ap.Args.PCMChannels
-		if requiresAdapter(inputFormat) && ap.AppSettings.FFmpegExe == "" {
-			return fmt.Errorf("input format %s requires FFmpegExe to be set", inputFormat)
-		}*/
 	}
 
 	// Validate before Initialise
-	/*if requiresAdapter(inputFormat) && ap.AppSettings.FFmpegExe == "" {
-		return fmt.Errorf("input format %s requires FFmpegExe to be set", inputFormat)
-	}
-	*/
 	err := ap.Decoder.Initialise()
 	// native, with DSF out at a rate under the source's (the converter's fixed rate below a DSD256 file's): nothing
 	// goes down a DSD rate, so this track decodes at DXD, as with native off
@@ -582,13 +556,6 @@ func (ap *AudioProcessor) Initialize() error {
 		ap.Encoder = &foxAudioEncoder.AudioEncoder{}
 		return err
 	}
-	// For adapter-decoded formats, read back the actual stream properties
-	// FFmpeg confirms these; copy them up to the parent decoder
-	/*if ap.Decoder.AdapterDecoder != nil {
-		ap.Decoder.SampleRate = ap.Decoder.AdapterDecoder.SampleRate
-		ap.Decoder.NumChannels = ap.Decoder.AdapterDecoder.NumChannels
-		ap.Decoder.BitDepth = ap.Decoder.AdapterDecoder.BitDepth
-	}*/
 	ap.Logger.Debug(errorText + fmt.Sprintf("Decoder initialised: SampleRate=%d, NumChannels=%d, BitDepth=%d", ap.Decoder.SampleRate, ap.Decoder.NumChannels, ap.Decoder.BitDepth))
 	// the converter: a PCM source goes up to --upsample here, before the DSP, by our own two-stage filters
 	// (gipsyUpsampler; the player's choice for a CD-rate source, another for hi-res); from here on everything runs at
@@ -620,7 +587,6 @@ func (ap *AudioProcessor) Initialize() error {
 	// the plugin's gapless note: in note mode, whether this stream takes the last track's state (gapless.go)
 	ap.gaplessStart()
 	ap.Delay = foxFilters.NewDelay(ap.Decoder.NumChannels, float64(targetSampleRate))
-	//var myBuffer [][]float64
 	myDelayChannel := 0
 	delayMS := 0.0
 
@@ -630,12 +596,10 @@ func (ap *AudioProcessor) Initialize() error {
 		myDelayChannel = 0
 		ap.Logger.Debug(errorText + fmt.Sprintf(": Delay left channel %f ms", -delayMS))
 		delayMS = -delayMS
-		//ap.DelayPath = filepath.Join(ap.AppSettings.TempDataFolder, "delay_"+ap.Args.CleanClientID+"_left.wav")
 
 	case delayMS > 0:
 		myDelayChannel = 1
 		ap.Logger.Debug(errorText + fmt.Sprintf(": Delay right channel %f ms", delayMS))
-		//ap.DelayPath = filepath.Join(ap.AppSettings.TempDataFolder, "delay_"+ap.Args.CleanClientID+"_right.wav")
 
 	}
 	// look for delay file if there is a delay
@@ -650,7 +614,6 @@ func (ap *AudioProcessor) Initialize() error {
 
 	//used for normalization - may need to add this as a configurable item in the future
 	// Approx -0.5 dBFS
-	//targetLevel := 1.0
 	saveImpulse := false
 	myTempFirFilter := ""
 	baseFileName := ""
@@ -664,7 +627,6 @@ func (ap *AudioProcessor) Initialize() error {
 	} else {
 		ap.ReuseFilter = true
 		ap.Logger.Debug(errorText + ": " + "Convolver loaded from cache")
-		//ap.UseTail = true
 		ap.LoadDSPResiduals()
 
 	}
@@ -678,13 +640,11 @@ func (ap *AudioProcessor) Initialize() error {
 
 			baseFileName = strings.TrimSuffix(filepath.Base(ap.Config.FIRWavFile), filepath.Ext(ap.Config.FIRWavFile))
 			// no impulse
-			//myLogger.Debug("Trying to load impulse: " + baseFileName)
 			if baseFileName == "." {
 				ap.Logger.Debug(errorText + ": No impulse specified")
 				ap.Impulse = make([][]float64, 0)
 			} else {
 
-				//baseFileName = baseFileName + "_" + fmt.Sprintf("%d", targetSampleRate) + ".wav"
 				baseFileName = baseFileName + "_" + ap.Args.CleanClientID + "_" + fmt.Sprintf("%d", targetSampleRate) + ".wav"
 				myTempFirFilter = filepath.Join(ap.AppSettings.TempDataFolder, baseFileName)
 
@@ -741,7 +701,6 @@ func (ap *AudioProcessor) Initialize() error {
 			if err != nil {
 				ap.Logger.FatalError(errorText + "Error building PEQ: " + err.Error())
 			}
-			//ap.PEQImpulse = myPEQ.Impulse
 
 		}()
 		wg.Wait()
@@ -761,7 +720,6 @@ func (ap *AudioProcessor) Initialize() error {
 		ap.Convolvers = myConvolvers
 
 		// lets test the combined impulse
-		//	var myImpulse [][]float64
 		saveImpulse = true
 
 		// save the impulse
@@ -784,7 +742,6 @@ func (ap *AudioProcessor) Initialize() error {
 		}
 
 		// Load any Convolver Tail from previous track
-		//ap.UseTail = false
 		// Only Cache the Convolver state if they have been rebuilt
 		ap.Logger.Debug("Cache Convolvers : " + ap.TempFilterPath)
 		go ap.SaveConvolvers(ap.TempFilterPath)
@@ -1019,9 +976,8 @@ func (ap *AudioProcessor) ProcessAudio() {
 		DecodedSamplesChannel chan [][]float64
 		audioChannels         = make([]chan []float64, ap.Decoder.NumChannels)
 		convolvedChannels     = make([]chan []float64, ap.Decoder.NumChannels)
-		//scaledChannels        = make([]chan []byte, ap.Decoder.NumChannels)
-		finishedChannel chan bool
-		mergedChannel   chan [][]float64
+		finishedChannel       chan bool
+		mergedChannel         chan [][]float64
 	)
 
 	finishedChannel = make(chan bool, feedbackBuffer)
@@ -1032,13 +988,8 @@ func (ap *AudioProcessor) ProcessAudio() {
 	for i := range audioChannels {
 		audioChannels[i] = make(chan []float64, splitterBuffer)
 		convolvedChannels[i] = make(chan []float64, channelBuffer)
-		//scaledChannels[i] = make(chan []byte, channelBuffer)
 	}
 
-	//We do not use feedback on windows either!
-	//if myOS != "windows" {
-
-	//}
 	ap.Logger.Debug(errorText + "Setup Audio Channels")
 	meters := ap.attachMeters(true)
 	lead := ap.attachLead()
@@ -1059,8 +1010,6 @@ func (ap *AudioProcessor) ProcessAudio() {
 	}
 
 	for i := range ap.Decoder.NumChannels {
-		//ap.Convolvers[i].DebugOn = false //true
-		//ap.Convolvers[i].DebugFunc = ap.Logger.Debug
 		wg.Add(1)
 
 		go func(ch int) {
@@ -1113,13 +1062,9 @@ func (ap *AudioProcessor) ProcessAudio() {
 				case errors.Is(err, syscall.EPIPE):
 					ap.Logger.Error(errorText + "encoder: broken pipe (SIGPIPE) - output closed")
 					ap.Terminate()
-					//exitCode = 2
-					//return
 				case errors.Is(err, io.ErrClosedPipe):
 					ap.Logger.Error(errorText + "encoder: output pipe closed prematurely")
 					ap.Terminate()
-					//exitCode = 3
-					//return
 				}
 			}
 			ap.Logger.Error(errorText + fmt.Errorf("encoder error: %w", err).Error())
@@ -1850,7 +1795,6 @@ func (ap *AudioProcessor) SaveDSPResiduals(Duration float64, processingTime floa
 			return err
 		}
 		convolverStates[i] = state
-		//ap.Logger.Debug(fmt.Sprintf("Saving convolver ringbuffer position %d )", ap.Convolvers[i].RingPosition))
 	}
 
 	cache := DSPResidualsCache{
@@ -1861,7 +1805,7 @@ func (ap *AudioProcessor) SaveDSPResiduals(Duration float64, processingTime floa
 		ConvolverStates:   convolverStates,
 		DelayBuffers:      ap.Delay,
 		PreviousAlbumGain: ap.PreviousAlbumGain,
-		PreviousAlbumID:   ap.PreviousAlbumID, // *** NEW ***
+		PreviousAlbumID:   ap.PreviousAlbumID,
 		CrossfeedState:    ap.Crossfeed.SaveState(),
 		Gains:             append([]float64(nil), ap.ChannelGains...), // (joingain.go)
 	}

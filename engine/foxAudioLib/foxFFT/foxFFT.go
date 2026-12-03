@@ -21,8 +21,6 @@ import (
 	"sync"
 )
 
-const packageName = "foxFFT"
-
 // Supported convolver FFT sizes.
 const (
     FFTSize128   = 128
@@ -129,20 +127,6 @@ func bigPlan(N int) *fftPlan {
 }
 
 // ─── Public API ───────────────────────────────────────────────────────────────
-
-// Fft performs an in-place FFT (forward or inverse) on x.
-// len(x) must be a power of two.
-func Fft(x []complex128, inverse bool) error {
-	if err := checkLength("FFT input", len(x)); err != nil {
-		return err
-	}
-	if inverse {
-		ifft128(x)
-	} else {
-		fft128(x)
-	}
-	return nil
-}
 
 // FftUnchecked is identical to Fft but skips the length check.
 // Use in the convolver inner loop where the size is guaranteed correct.

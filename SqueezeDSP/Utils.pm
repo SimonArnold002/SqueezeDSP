@@ -1,12 +1,8 @@
 package Plugins::SqueezeDSP::Utils;
 use strict;
 use File::Spec::Functions qw(:ALL);
-use File::Path;
 use File::Copy;
 use JSON::XS;
-use Slim::Utils::Log;
-use Slim::Utils::Prefs;
-use Slim::Utils::Cache;
 
 use Slim::Player::Source;
 use Slim::Player::Playlist;
@@ -15,21 +11,7 @@ use Slim::Schema;
 # Access Plugin's variables
 
 
-my $log = $Plugins::SqueezeDSP::Plugin::log;
 my $thisapp = $Plugins::SqueezeDSP::Plugin::thisapp;
-my $pluginDataDir = $Plugins::SqueezeDSP::Plugin::pluginDataDir;
-my $pluginSettingsDataDir = $Plugins::SqueezeDSP::Plugin::pluginSettingsDataDir;
-my $pluginImpulsesDataDir = $Plugins::SqueezeDSP::Plugin::pluginImpulsesDataDir;
-my $pluginMatrixDataDir = $Plugins::SqueezeDSP::Plugin::pluginMatrixDataDir;
-my $pluginTempDataDir = $Plugins::SqueezeDSP::Plugin::pluginTempDataDir;
-my $prefs = $Plugins::SqueezeDSP::Plugin::prefs;
-my $cache = Slim::Utils::Cache->new();
-
-sub keyval {
-    my $k = shift;
-    $k =~ s/^[\d]*\.//;
-    return $k;
-}
 
 sub debug {
     my $txt = shift;
@@ -39,15 +21,11 @@ sub debug {
 sub oops {
     my ($client, $desc, $message) = @_;
     $Plugins::SqueezeDSP::Plugin::log->warn("oops: " . $desc . ' - ' . $message);
-    #$client->showBriefly({ line => [ $desc, $message ] }, 2);
-    
 }
 
 sub fatal {
     my ($client, $desc, $message) = @_;
     $Plugins::SqueezeDSP::Plugin::log->error("fatal: " . $desc . ' - ' . $message);
-    #$client->showBriefly({ line => [ $desc, $message ] }, 2);
-    $Plugins::SqueezeDSP::Plugin::fatalError = $message;
 }
 
 sub newConfigPath {
@@ -61,22 +39,6 @@ sub newConfigPath {
     }
     fatal("can't find directory with custom-convert.conf");
     return;
-}
-
-sub _inspectProfile {
-    my $profile = shift;
-    my $inputtype;
-    my $outputtype;
-    my $clienttype;
-    my $clientid;
-    if($profile =~ /^(\S+)\-+(\S+)\-+(\S+)\-+(\S+)$/) {
-        $inputtype  = $1;
-        $outputtype = $2;
-        $clienttype = $3;
-        $clientid   = lc($4);
-        return ($inputtype, $outputtype, $clienttype, $clientid);
-    }
-    return (undef, undef, undef, undef);
 }
 
 sub getPrefFile {
@@ -102,11 +64,6 @@ sub getPref {
     return $config->{Client}->{$prefName} // '';
 }
 
-sub delPref {
-    my ($client, $prefName) = @_;
-    $prefs->client($client)->remove($prefName) if $prefs->client($client)->exists($prefName);
-}
-
 #much easier to simply copy the existing config to the preset location.
 sub savePreset {
     my ($client, $myPresetFile) = @_;
@@ -115,17 +72,6 @@ sub savePreset {
         oops($client, undef, "Preferences could not be saved to $myPresetFile.");
         return 0;
     };
-}
-
-#write to JSON file
-#amended so that it will only save to a selected preset file
-#the client specific file should be dynamic and is now the source for this call.
-sub savePrefs {
-    my ($myinputData, $myoutputJSONfile) = @_;
-    open my $fh, ">", $myoutputJSONfile;
-    print $fh JSON::XS->new->utf8->pretty->encode($myinputData);
-    close $fh;
-    return;
 }
 
 sub LoadJSONFile {
@@ -298,7 +244,7 @@ sub _getTrackGainDataFromTrack {
         if ($album && $album->can('replay_gain')) {
             $data{album_gain} = $album->replay_gain();
             $data{album_peak} = $album->replay_peak();
-            # *** NEW: expose album identifier for local tracks too ***
+            # the album's identifier for local tracks too
             $data{album_id}   = 'local:album:' . $album->id();
         }
     }

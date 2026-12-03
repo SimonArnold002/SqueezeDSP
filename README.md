@@ -1,41 +1,41 @@
-**SqueezeDSP**
+# Squeeze DSP (Gipsy SRC Version)
 
-This is a plugin for Squeezebox server which will allow DSP to be run on the server.
+Room correction, equalisation and sample-rate conversion for Lyrion Music Server, set up per player. A fork of Jonathan Fox's [SqueezeDSP](https://github.com/Foxenfurter/SqueezeDSP).
 
-**Features**
+## Features
 
-Processing is designed for mono or Stereo signals and can be configured on a per play basis including disabling DSP for specific players.
-Audio formats supported  - includes a custom converstion profile for the following formats: aac, aif, alc, alcx, ape, flc, mov, mp3, mp4, mp4x, mpc, ogg, ogf, ops, spt, wav, wma, wmal, wmap, wvp 
+| Feature | What it does |
+|---|---|
+| DSP per player | On or off for each player |
+| Parametric EQ | Peak, shelf and pass filters with a live graph; imports REW filter files |
+| Headphone EQ | Imports your headphones' correction from the AutoEQ database |
+| Room correction | Convolution with your own FIR (impulse) WAV files |
+| Preamp, balance, width, delay | Level, left/right balance, stereo width and per-channel delay |
+| Loudness | Bass and treble lift for listening at lower volume |
+| ReplayGain | Applied in the engine at 64-bit precision |
+| Crossfeed | Four strengths for headphone listening |
+| Sample Rate Converter | Upsamples every track to your DAC's best rate, as PCM or as DSD |
+| Upsampling filters | 41 filters, separate for CD-rate and hi-res sources |
+| DSD | Its own DSD decoder and modulator; native DSD out |
+| Output | 24-bit FLAC, 24-bit WAV, or DSD64 to DSD512 |
+| Presets | Save, load and delete named settings |
+| Signal path | What is playing, every stage, the processing speed and clipping |
+| Two interfaces | Its own web page, or a standard Material version |
 
-DSD, MQA are not supported
+## Requirements
 
-Streaming from Qobuz, Deezer, Tidal, Spotify etc supported.
+- Lyrion Music Server 8.1 or later
+- A server on Linux x86-64, macOS, Windows x64, or Linux ARM / ARM64 (Raspberry Pi)
+- A player that takes 24-bit FLAC
 
-With the compatible TIDAL fork enabled, TIDAL DASH streams use per-player
-SqueezeDSP rules: the existing FLAC frames are decoded once to PCM for the
-engine. DSP-off players keep TIDAL's original playback path. DASH seeking
-starts at the preceding segment boundary; live playback of this integration
-has not yet been verified.
- 
-depending upon player output is 24 bit flac or 16 bit wav file
+## Installation
 
-The plugin has been tested on windows 10, pi 3B, docker, Ubuntu via VirtualBox and MacOS via VirtualBox
+In LMS, **Settings → Manage Plugins**, add this repository under **Additional repositories**, then tick **Squeeze DSP (Gipsy SRC Version)**:
 
-There are performance limitations on a pi 3B but it can now handle 192k sampling input at under 50% load with no dropouts
+`https://raw.githubusercontent.com/SimonArnold002/SqueezeDSP/main/repo.xml`
 
-Save and Load Presets
-Impulse convolution via pre-generated impulse files
-clipping meter - which keeps shows an indicator for the last tracks played
-Preamp (gain reduction only)
-Delay - one channel in ms
-Balance
-Width (boost apparent stereo width)
-Loudness - Volume compensation control
-multi-band peaking, High Pass, Low Shelf, High Shelf and Low Pass filter (freq, gain, Q)
-visualization of filters
+Step by step, and how to use each part: the [wiki](https://github.com/SimonArnold002/SqueezeDSP/wiki).
 
-Facility to load in text filters directly from REW & wav FIR filters.
+## License
 
-Engine re-written in golang
-
-See WIKI for more info https://github.com/Foxenfurter/SqueezeDSP/wiki
+MIT, as Jonathan Fox's original ([LICENSE](LICENSE)).

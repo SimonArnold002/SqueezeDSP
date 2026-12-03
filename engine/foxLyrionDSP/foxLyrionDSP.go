@@ -8,7 +8,6 @@ import (
 	"runtime"
 
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/Foxenfurter/foxAudioLib/gipsyUpsampler"
 	"github.com/Foxenfurter/foxLyrionDSP/LyrionDSPProcessAudio"
 	"github.com/Foxenfurter/foxLyrionDSP/LyrionDSPSettings"
-	//"net/http/pprof" // Import for side effects
 )
 
 // Main function
@@ -28,11 +26,6 @@ import (
 //	Initialise Process (Build DSP filters, delay etc)
 //	Process audio
 //	Cleanup
-var (
-	terminated     bool
-	terminateMutex sync.Mutex
-)
-
 func main() {
 	// (SqueezeDSP fork) --bench: this machine's figures for the loops the engine's speed rests on, then out (the plugin's
 	// /squeezedsp/bench runs it: plex's own figures with no ssh and no play test, Simon 2026-11-06)
@@ -42,12 +35,6 @@ func main() {
 	}
 	// Initialize settings, using LyrionDSPSettings - using a startup log to capture startup issues
 	fatalError := false
-	/*logFile, err := os.OpenFile("C:\\ProgramData\\Squeezebox\\Logs\\startup.log", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
-	if err != nil {
-
-		panic(err)
-	}
-	*/
 	// Early messages are queued up as the log is not ready yet
 	ErrorMsg := "=== Program Initialisation Started ===\n"
 
@@ -56,25 +43,6 @@ func main() {
 	if foxBufferedStdinReader.IsStdinPipe() {
 		useStdIn = true
 	}
-	//Profiling init
-	/*
-		go func() {
-			log.Println(http.ListenAndServe("localhost:6060", nil))
-		}()
-
-
-		// CPU Profiling
-		f, err := os.Create("cpu.prof")
-		if err != nil {
-			log.Fatal("could not create CPU profile: ", err)
-		}
-		defer f.Close() // Ensure the file is closed
-		if err := pprof.StartCPUProfile(f); err != nil {
-			log.Fatal("could not start CPU profile: ", err)
-		}
-		defer pprof.StopCPUProfile() // Ensure profiling is stopped
-		// end profiling
-	*/
 	myArgs, myAppSettings, myConfig, myLogger, err := LyrionDSPSettings.InitializeSettings()
 	// Ensure the logger is closed when main exits, even if there is an error
 	myLogger.Debug("Command Line Arguments: " + strings.Join(os.Args, " "))
@@ -127,29 +95,11 @@ func main() {
 		syscall.SIGHUP,
 	)
 
-	/*signal.Notify(sigChan,
-		os.Interrupt,
-		syscall.SIGTERM,
-		syscall.SIGQUIT,
-		syscall.SIGILL,
-		syscall.SIGABRT,
-		syscall.SIGFPE,
-		syscall.SIGSEGV,
-		syscall.SIGBUS,
-		//syscall.SIGPIPE, - let system handle this, it can occur during normal operation when the output is closed
-		syscall.SIGHUP,
-		//syscall.SIGUSR1, // Uncomment if you expect these
-		//syscall.SIGUSR2, // Uncomment if you expect these
-	)
-	*/
 	// Start a goroutine to listen for termination signals.
 	go func() {
 		sig := <-sigChan
 		myLogger.FatalError("Received termination signal: " + sig.String())
 
-		terminateMutex.Lock()
-		terminated = true
-		terminateMutex.Unlock()
 		myLogger.FatalError("Signal detected, will exit when current operation finishes...")
 		// You might want to perform immediate cleanup here if necessary.
 		os.Exit(1)
@@ -258,21 +208,6 @@ func main() {
 	}
 
 	myLogger.Close()
-	/*
-		//Profiling end
-
-		memFile, err := os.Create("mem.prof")
-		if err != nil {
-			log.Fatal("could not create memory profile: ", err)
-		}
-		defer memFile.Close()
-		// Perform garbage collection before taking the snapshot to get a clearer view
-		// of live objects.
-		// runtime.GC()
-		if err := pprof.WriteHeapProfile(memFile); err != nil {
-			log.Fatal("could not write memory profile: ", err)
-		}
-	*/
 }
 
 // bench: --bench's report, about ten seconds of one core: the machine, which loops run in AVX2, and each loop's time,

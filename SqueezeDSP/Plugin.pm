@@ -13,6 +13,8 @@ package Plugins::SqueezeDSP::Plugin;
 	#
 	#
 	#
+	0.1.72.70	Fork: first release. The TIDAL DASH route removed (TIDAL 1.11.0 uses LMS's own DASH); dead code removed,
+			Fox's included; default CD-rate filter Kaiser short intermediate 80%; LMS 8.1 or later.
 	0.1.72.69	Fork: route TIDAL Hi-Res DASH through the DSP when the TIDAL plugin is enabled.
 	0.1.72.68	Fork: as 0.1.72.67, only a comment corrected (0.1.72.67 was built, never installed).
 	0.1.72.67	Fork: a track above the player's max rate with the Sample Rate Converter off keeps the player's PCM
@@ -295,15 +297,10 @@ package Plugins::SqueezeDSP::Plugin;
 =cut
 use strict;
 use base qw(Slim::Plugin::Base);
-use Slim::Utils::Misc;
 use Slim::Utils::OSDetect;
 use File::Spec::Functions qw(:ALL);
-use FindBin qw($Bin);
 use Slim::Utils::Log;
 use Slim::Utils::Prefs;
-#test
-use POSIX qw(strftime);  # add this
-use Data::Dumper;
 use Time::HiRes qw(time);
 
 # ======== START: VARIABLE DECLARATIONS ========
@@ -319,20 +316,17 @@ our (
     $pluginTempDataDir,     # Temp directory
     $convolver,          # Convolver name
     $logfile,            # Log file path
-    $fatalError,         # Fatal error message
     $needUpgrade,        # Upgrade flag
-    $doneJiveInit,       # Jive init flag
     $configPath,         # Config path
     $thistag,            # Plugin tag
     $myconfigrevision,   # Config revision
     $binversion,          # Binary version
-	$cacheBust,          # Cache busting token
-	$gainLog          # gain logger
+	$cacheBust           # Cache busting token
 );
 
 
 # Revision number
-my $revision = "0.1.72.69";
+my $revision = "0.1.72.70";
 $binversion = "0_2_40";
 use vars qw($VERSION);
 $VERSION = $revision;
@@ -340,27 +334,14 @@ $VERSION = $revision;
 # Names and name-related constants...
 $thistag = "squeezedsp";
 $thisapp = "SqueezeDSP";
-my $binary;
-my $settingstag = "SqueezeDSPSettings";
 # package variables: Configuration.pm writes and parses the conf markers with these
 our $confBegin = "SqueezeDSP#begin";
 our $confEnd = "SqueezeDSP#end";
-my $modeAdjust       = "PLUGIN.SqueezeDSP.Adjust";
-my $modeValue        = "PLUGIN.SqueezeDSP.Value";
-my $modePresets      = "PLUGIN.SqueezeDSP.Presets";
-my $modeSettings     = "PLUGIN.SqueezeDSP.Settings";
-my $modeEqualization = "PLUGIN.SqueezeDSP.Equalization";
-my $modeRoomCorr     = "PLUGIN.SqueezeDSP.RoomCorrection";
-my $modeMatrix       = "PLUGIN.SqueezeDSP.Matrix";
 
 our %noFunctions = ();
-#$needUpgrade = 0;
-$fatalError = undef;
-$doneJiveInit = 0;
 # ======== END: VARIABLE DECLARATIONS ========
 
 # Load submodules
-use Plugins::SqueezeDSP::Settings;
 use Plugins::SqueezeDSP::TemplateConfig;
 use Plugins::SqueezeDSP::Configuration;
 use Plugins::SqueezeDSP::UI_Functions;
@@ -406,7 +387,6 @@ sub initPlugin {
     $convolver = "SqueezeDSP";
     $logfile = catdir(Slim::Utils::OSDetect::dirsFor('log'), "squeezedsp.log");
 
-	#$gainLog = catdir(Slim::Utils::OSDetect::dirsFor('log'), "gain.log");  # add this
 	
     # a template revision bump forces a conf rewrite only when this is set
     $myconfigrevision = Plugins::SqueezeDSP::TemplateConfig::get_config_revision();
@@ -466,7 +446,6 @@ sub initPlugin {
     # also leaves the server's prioritizeNative nothing to move ahead of them.
 
     # Event subscription
-    #Slim::Control::Request::subscribe(\&clientEvent, [['client'],['new', 'reconnect']]);
 	Slim::Control::Request::subscribe(\&clientEventNew, [['client'],['new']]);
 	Slim::Control::Request::subscribe(\&clientEventReconnect, [['client'],['reconnect']]);
 	Slim::Control::Request::subscribe(\&syncEvent, [['sync']]);
@@ -474,9 +453,6 @@ sub initPlugin {
 	# (Configuration::reducedOutput): its rules and list follow a change at once. A client pref's change handler
 	# gets the client third (Prefs/Base.pm set, Prefs/Client.pm _obj).
 	preferences('server')->setChange( \&bitrateChange, 'maxBitrate' );
-
-	# add this for gain logging
-	#Slim::Control::Request::subscribe(\&_trackChanged, [['playlist'],['newsong']]);
 
 	# will clear cache on server start, so changing js files works
 	$cacheBust = time();
@@ -523,9 +499,6 @@ sub postinitPlugin {
 
 sub shutdown {
     Plugins::SqueezeDSP::Gapless::uninstall();
-    Slim::Control::Request::unsubscribe(\&clientEvent);
-	#gain logging
-	Slim::Control::Request::unsubscribe(\&_trackChanged);  # add this
 }
 
 

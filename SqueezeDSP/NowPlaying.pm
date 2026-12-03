@@ -27,12 +27,10 @@ use constant KEY => 'sqdsp_command';
 
 my $installed;
 
-# Each installation captures its predecessor and its own re-entry guard. TIDAL can already wrap our current installation.
+# Each installation captures its predecessor and its own re-entry guard.
 sub install {
     my $cur = Slim::Player::Song->can('handleSampleAndBitrate');
     return 1 if $cur && $installed && $cur == $installed;
-    return 1 if $cur && $installed && Plugins::TIDAL::ProtocolHandler->can('wrapsSampleInfoHook')
-        && Plugins::TIDAL::ProtocolHandler::wrapsSampleInfoHook($cur, $installed);
     my $prev = $cur;
     my $state = {};
     $installed = sub {

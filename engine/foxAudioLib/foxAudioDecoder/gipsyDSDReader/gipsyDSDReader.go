@@ -793,8 +793,6 @@ type stage2 struct {
 	fill int
 	fox  bool         // native: through foxFFT, in place, into w (newStage2Native)
 	w    []complex128
-	// outputs not yet handed back: an FFT block runs only when full
-	pl, pr []float64
 }
 
 func newStage2(h []float64) *stage2 {

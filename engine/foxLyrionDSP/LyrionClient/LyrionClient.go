@@ -27,10 +27,6 @@ func New(host string, port int) *Client {
 	}
 }
 
-func (c *Client) endpoint() string {
-	return fmt.Sprintf("http://%s:%d/jsonrpc.js", c.host, c.port)
-}
-
 type jsonRPCRequest struct {
 	ID     int           `json:"id"`
 	Method string        `json:"method"`
@@ -183,13 +179,13 @@ type trackGainResponse struct {
 	AlbumGain     interface{} `json:"album_gain"`
 	AlbumPeak     interface{} `json:"album_peak"`
 	AlbumMatch    int         `json:"album_match"`
-	AlbumID       string      `json:"album_id"` // *** NEW ***
+	AlbumID       string      `json:"album_id"`
 	NextURL       string      `json:"next_url"`
 	NextTrackGain interface{} `json:"next_track_gain"`
 	NextTrackPeak interface{} `json:"next_track_peak"`
 	NextAlbumGain interface{} `json:"next_album_gain"`
 	NextAlbumPeak interface{} `json:"next_album_peak"`
-	NextAlbumID   string      `json:"next_album_id"` // *** NEW ***
+	NextAlbumID   string      `json:"next_album_id"`
 	Error         string      `json:"error"`
 }
 
@@ -200,13 +196,13 @@ type TrackGainResult struct {
 	AlbumGain     *float64
 	AlbumPeak     *float64
 	AlbumMatch    bool
-	AlbumID       string // *** NEW ***
+	AlbumID       string
 	NextURL       string
 	NextTrackGain *float64
 	NextTrackPeak *float64
 	NextAlbumGain *float64
 	NextAlbumPeak *float64
-	NextAlbumID   string // *** NEW ***
+	NextAlbumID   string
 }
 
 func parseOptionalFloat(n json.Number) *float64 {
@@ -273,12 +269,12 @@ func (c *Client) GetCurrentTrackGain(ctx context.Context, playerID string) (*Tra
 		AlbumGain:     parseOptionalFloatInterface(resp.AlbumGain),
 		AlbumPeak:     parseOptionalFloatInterface(resp.AlbumPeak),
 		AlbumMatch:    resp.AlbumMatch == 1,
-		AlbumID:       resp.AlbumID, // *** NEW ***
+		AlbumID:       resp.AlbumID,
 		NextURL:       resp.NextURL,
 		NextTrackGain: parseOptionalFloatInterface(resp.NextTrackGain),
 		NextTrackPeak: parseOptionalFloatInterface(resp.NextTrackPeak),
 		NextAlbumGain: parseOptionalFloatInterface(resp.NextAlbumGain),
 		NextAlbumPeak: parseOptionalFloatInterface(resp.NextAlbumPeak),
-		NextAlbumID:   resp.NextAlbumID, // *** NEW ***
+		NextAlbumID:   resp.NextAlbumID,
 	}, nil
 }

@@ -810,7 +810,7 @@ func TestParseChoice(t *testing.T) {
 		}
 	}
 	// Kaiser keeps the names stored before 0.1.72.44, so a player's setting carries over
-	for s, c := range map[string]Choice{"short-lin": {}, "short-int": DefaultCD, "long-min": kaiserLongMin, "xlong-int": {Length: ExtraLong, Phase: Intermediate},
+	for s, c := range map[string]Choice{"short-lin": {}, "short-int": {Phase: Intermediate}, "long-min": kaiserLongMin, "xlong-int": {Length: ExtraLong, Phase: Intermediate},
 		"gauss-short-int": {Family: Gaussian, Phase: Intermediate}, "halfband-min": {Family: HalfBand, Phase: Minimum}, "nonring": {Family: NonRinging},
 		"short-int80": {Phase: Int80}, "xlong-int70": {Length: ExtraLong, Phase: Int70}, "gauss-long-int80": {Family: Gaussian, Length: Long, Phase: Int80},
 		"slow-int70": {Family: Slow, Phase: Int70}} {

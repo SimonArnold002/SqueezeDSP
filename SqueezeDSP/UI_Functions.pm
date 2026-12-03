@@ -3,7 +3,7 @@ use strict;
 use JSON::XS;
 use MIME::Base64;
 use File::Copy;
-use File::Spec::Functions qw(catdir catfile);  # ADD THIS IMPORT
+use File::Spec::Functions qw(catdir catfile);
 use File::Basename;
 
 sub filtersQuery {
@@ -465,7 +465,7 @@ sub readClientSettings {
         $request->addResult('json', '{}');
         $request->addResult('clientName', $client->name);
        	$request->addResult('revision', $Plugins::SqueezeDSP::Plugin::revision);
-    	$request->addResult('fresh_player', 1);  # add this
+        $request->addResult('fresh_player', 1);
         $request->setStatusDone();
     }
 }
@@ -555,14 +555,6 @@ sub getFiltersListNoNone {
     return %impulses;
 }
 
-sub getFiltersList {
-    my ($client, $folder, $nopath) = @_;
-    my %impulses = ( '-' => $client->string('PLUGIN_SQUEEZEDSP_FILTERNONE') );
-    my %more = getFiltersListNoNone($client, $folder, $nopath);
-    @impulses{keys %more} = values %more;
-    return %impulses;
-}
-
 sub getPresetsListNoNone {
     my ($client, $nopath) = @_;
     my %presets = ();
@@ -580,14 +572,6 @@ sub getPresetsListNoNone {
         }
         closedir(DIR);
     }
-    return %presets;
-}
-
-sub getPresetsList {
-    my ($client, $nopath) = @_;
-    my %presets = ( '-' => $client->string('PLUGIN_SQUEEZEDSP_SAVEPRESETAS') );
-    my %more = getPresetsListNoNone($client, $nopath);
-    @presets{keys %more} = values %more;
     return %presets;
 }
 

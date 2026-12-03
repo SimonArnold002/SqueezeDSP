@@ -103,8 +103,8 @@
     function defaults() {
         return {
             Bypass: 1, ExactLength: 1, OutputFormat: 'FLAC', Upsample: 'off', DSDCutoff: 30000, DSDGain: 0,
-            UpsampleDSDRate: 2822400, UpsampleDSDSource: 'upsample', UpsampleFilterCD: 'short-int', UpsampleFilterHiRes: 'short-lin', DSDOut: 0, DSDOutMod: 'standard',
-            DSDOutDSP: 352800, DSDIntegrator: 'lin', UpsamplePCMFilterCD: 'short-int', UpsamplePCMFilterHiRes: 'short-lin',
+            UpsampleDSDRate: 2822400, UpsampleDSDSource: 'upsample', UpsampleFilterCD: 'short-int80', UpsampleFilterHiRes: 'short-lin', DSDOut: 0, DSDOutMod: 'standard',
+            DSDOutDSP: 352800, DSDIntegrator: 'lin', UpsamplePCMFilterCD: 'short-int80', UpsamplePCMFilterHiRes: 'short-lin',
             UpsampleTarget: 'family', UpsampleMax: 0, Preamp: 0, Balance: 0, Width: 0,
             Delay: { delay: 0 }, Loudness: { enabled: 0, listening_level: 85 }, Filters: [],
             FIRWavFile: '-', Last_preset: '', Preset: 'None', FIRStrength: 100, Crossfeed: 'off',
@@ -175,8 +175,8 @@
         return out;
     })();
     var FILTER_PHASE_NAMES = { lin: 'Linear', int80: 'Intermediate 80%', int70: 'Intermediate 70%', int: 'Intermediate', min: 'Minimum' };
-    var FILTER_DEFAULTS = { UpsampleFilterCD: 'short-int', UpsampleFilterHiRes: 'short-lin',
-                            UpsamplePCMFilterCD: 'short-int', UpsamplePCMFilterHiRes: 'short-lin' };
+    var FILTER_DEFAULTS = { UpsampleFilterCD: 'short-int80', UpsampleFilterHiRes: 'short-lin',
+                            UpsamplePCMFilterCD: 'short-int80', UpsamplePCMFilterHiRes: 'short-lin' };
     // the settings' tabs, in Simon's order (2026-11-03: "Presets first then DSP, then the rest as they are")
     var TABS = ['presets', 'dsp', 'src', 'pcm', 'dsd', 'peq', 'conv', 'xfeed'];
     var TAB = null;         // the tab shown

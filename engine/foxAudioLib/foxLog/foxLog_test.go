@@ -14,7 +14,6 @@ func TestLoggerDebugTrue(t *testing.T) {
 	fmt.Println("Running Logging Test: TestLoggerDebugTrue")
 
 	logFileDir := "C:/temp/gotesting/output"
-	//logFileDir := "C:/temp"
 	// Create directories if they do not exist
 	err := os.MkdirAll((logFileDir), os.ModePerm)
 	if err != nil {
@@ -70,7 +69,6 @@ func TestLoggerDebugFalse(t *testing.T) {
 	fmt.Println("Running Logging Test: TestLoggerDebugFalse")
 
 	logFileDir := "C:/temp/gotesting/output"
-	//logFileDir := "C:/temp"
 	// Create directories if they do not exist
 	err := os.MkdirAll((logFileDir), os.ModePerm)
 	if err != nil {

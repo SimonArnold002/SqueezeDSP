@@ -75,22 +75,6 @@ type PartitionedConvolver struct {
 
 // ─── Size configuration ───────────────────────────────────────────────────────
 
-func SetChunkSizeForSampleRate(sampleRate int) {
-	switch {
-	case sampleRate >= 176400: // 192 kHz, 176.4 kHz
-		PartitionedChunkSize = 8192
-	case sampleRate >= 88200: // 96 kHz, 88.2 kHz
-		PartitionedChunkSize = 4096
-	default: // 44.1 kHz, 48 kHz
-		PartitionedChunkSize = 4096
-	}
-
-	PartitionedFFTSize = PartitionedChunkSize * 2
-	PartitionedHalfFFTSize = PartitionedFFTSize/2 + 1
-	PartitionedImpulseChunkSize = PartitionedChunkSize
-	PartitionedOverlapSize = PartitionedChunkSize
-}
-
 func SetPartitionSizes(ChunkSize int) {
 
 	PartitionedChunkSize = ChunkSize
@@ -452,77 +436,7 @@ func (pc *PartitionedConvolver) dropSent() {
 	}
 }
 
-func (pc *PartitionedConvolver) ConvolveOverlapSave(signalBlock []float64) []float64 {
-	if len(pc.FilterImpulse) == 0 {
-		return signalBlock
-	}
-	if len(pc.impulsePartitions) == 0 {
-		pc.initializePartitions()
-	}
-
-	pc.Buffer = append(pc.Buffer, signalBlock...)
-	output := make([]float64, 0, len(signalBlock))
-
-	for len(pc.Buffer) >= PartitionedChunkSize {
-		chunk := pc.Buffer[:PartitionedChunkSize]
-		chunkOutput := pc.processChunk(chunk, true)
-		output = append(output, chunkOutput...)
-		pc.Buffer = pc.Buffer[PartitionedChunkSize:]
-	}
-
-	return output
-}
-
-func (pc *PartitionedConvolver) ConvolveFFT(signal []float64) []float64 {
-	if len(pc.FilterImpulse) == 0 {
-		return signal
-	}
-
-	fullLength := len(signal) + pc.impulseLength - 1
-	pc.Reset()
-
-	paddedSignal := make([]float64, fullLength)
-	copy(paddedSignal, signal)
-
-	result := pc.ConvolveOverlapSave(paddedSignal)
-
-	if len(pc.Buffer) > 0 {
-		paddedChunk := make([]float64, PartitionedChunkSize)
-		copy(paddedChunk, pc.Buffer)
-		finalOutput := pc.processChunk(paddedChunk, false)
-		result = append(result, finalOutput...)
-		pc.Buffer = make([]float64, 0)
-	}
-
-	if len(result) > fullLength {
-		result = result[:fullLength]
-	}
-	return result
-}
-
 // ─── Gain utilities ───────────────────────────────────────────────────────────
-
-// MaxGainFromFFT uses the real FFT path — only N/2+1 bins need scanning.
-func MaxGainFromFFT(impulse []float64) float64 {
-	n := len(impulse)
-	if n == 0 {
-		return 0.0
-	}
-	paddedSize := NextPowerOf2(n)
-	realIn := make([]float64, paddedSize)
-	halfOut := make([]complex128, paddedSize/2+1)
-	copy(realIn, impulse)
-	fft.RealFft(realIn, halfOut)
-
-	// Conjugate symmetry means the maximum magnitude is in the unique half.
-	maxGain := 0.0
-	for _, v := range halfOut {
-		if mag := cmplx.Abs(v); mag > maxGain {
-			maxGain = mag
-		}
-	}
-	return maxGain
-}
 
 // RMSGainInBand is the RMS of the impulse's magnitude response over lo..hi Hz (hi capped at the
 // Nyquist frequency), on a grid of 2 Hz or finer. The impulse's L2 norm (rmsGainFromImpulse) is the
@@ -569,36 +483,13 @@ func (pc *PartitionedConvolver) rmsGainFromImpulse() float64 {
 	return math.Sqrt(sumSq)
 }
 
-func (pc *PartitionedConvolver) rmsGainFromFFTPartitions() float64 {
-	if len(pc.impulsePartitions) == 0 {
-		return 1.0
-	}
-
-	sumSq := 0.0
-	count := 0
-
-	for _, partition := range pc.impulsePartitions {
-		for _, v := range partition {
-			mag := cmplx.Abs(v)
-			sumSq += mag * mag
-			count++
-		}
-	}
-
-	if count == 0 {
-		return 1.0
-	}
-
-	return math.Sqrt(sumSq / float64(count))
-}
-
 // peakGain (SqueezeDSP fork) is the filter's peak gain, its largest |H(f)| over the whole band, which MaxGain is (the
 // level's headroom: PrepareChannelGains). The impulse's real FFT, zero-padded to at least four times its length, so the
 // narrowest peak the filter can have is never more than 0.22 dB under its nearest bin; then every local maximum within
 // 0.3 dB of the largest bin refined by the parabola through it and its neighbours on a dB scale, the largest of those
 // taken (never below a bin). Within 0.01 dB of a grid 16 points a tap fine, a narrow resonance halfway between two
 // bins included (TestMaxGainBetweenBins: its bin 0.08 dB low). 0 for an empty impulse. Fox's MaxGain was the largest
-// bin of any one partition's FFT (maxGainFromPartitions, kept below, no longer read): it changed with the partition
+// bin of any one partition's FFT (maxGainFromPartitions, kept in partition_test.go as the tests' reference): it changed with the partition
 // size, read Simon's impulse up to 9% high (the level up to 0.76 dB low), and with FIR Strength under 100 at 176.4k
 // and up about half the true peak, the output then up to about 5 dB over (ledger PER-PARTITION PEAK READS THE FILTER
 // WRONG; Simon 2026-11-05: "okay we look to fix that in next round along with PCM upsampling work").
@@ -632,18 +523,6 @@ func peakGain(h []float64) float64 {
 		}
 	}
 	return peak
-}
-
-func (pc *PartitionedConvolver) maxGainFromPartitions() float64 {
-	maxGain := 0.0
-	for _, partition := range pc.impulsePartitions {
-		for _, v := range partition {
-			if mag := cmplx.Abs(v); mag > maxGain {
-				maxGain = mag
-			}
-		}
-	}
-	return maxGain
 }
 
 // ─── Serialisation ────────────────────────────────────────────────────────────
@@ -836,45 +715,6 @@ func (pc *PartitionedConvolver) Reset() {
 	}
 }
 
-func (pc *PartitionedConvolver) AmendFilterImpulse(impulse []float64) {
-	pc.FilterImpulse = impulse
-	pc.impulseLength = len(impulse)
-	pc.initializePartitions()
-	pc.Reset()
-
-	if pc.DebugOn {
-		pc.debug("FilterImpulse amended - " + strconv.Itoa(len(impulse)) + " samples")
-	}
-}
-
-// ─── Compatibility accessors ──────────────────────────────────────────────────
-
-func (pc *PartitionedConvolver) GetPaddedLength() int { return PartitionedFFTSize }
-
-func (pc *PartitionedConvolver) GetTail() []float64 {
-	tail := make([]float64, len(pc.previousChunkTail))
-	copy(tail, pc.previousChunkTail)
-	return tail
-}
-
-func (pc *PartitionedConvolver) SetTail(tail []float64) {
-	if len(tail) == PartitionedOverlapSize {
-		copy(pc.previousChunkTail, tail)
-	}
-}
-
-func (pc *PartitionedConvolver) GetInputBuffer() []float64 {
-	buffer := make([]float64, len(pc.Buffer))
-	copy(buffer, pc.Buffer)
-	return buffer
-}
-
-func (pc *PartitionedConvolver) GetOutputBuffer() []float64 {
-	buffer := make([]float64, len(pc.outputBuffer))
-	copy(buffer, pc.outputBuffer)
-	return buffer
-}
-
 // ─── Debug helpers ────────────────────────────────────────────────────────────
 
 func (pc *PartitionedConvolver) debug(message string) {
@@ -884,13 +724,5 @@ func (pc *PartitionedConvolver) debug(message string) {
 		} else {
 			println(message)
 		}
-	}
-}
-
-func (pc *PartitionedConvolver) warning(message string) {
-	if pc.WarningFunc != nil {
-		pc.WarningFunc(message)
-	} else {
-		println("WARNING: " + message)
 	}
 }

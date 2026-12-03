@@ -97,9 +97,7 @@ func runsAny(secs []section, rate, f, amp, secsLong float64) int64 {
 	return resets
 }
 
-// design: a DSD source's; designFor: either source's.
-func design(kind string, fam int) ntf { return designFor("dsd", kind, fam) }
-
+// designFor: the NTF design for either source (dsd or pcm).
 func designFor(src, kind string, fam int) ntf {
 	wB := 2 * math.Pi * families[fam].band / families[fam].rate
 	if kind == "clans" {

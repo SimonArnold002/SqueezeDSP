@@ -66,10 +66,11 @@ use constant DSDPLACEHOLDER => 'SQDSPDSD_';
 # the high rate after resampling before we push it to the SDM") and with Upsample on to the PCM target (0.1.72.37).
 # The filter is the player's choice, one for a source at 48 kHz and under and one for hi-res, each short or long, then
 # linear, intermediate or minimum phase (Simon: "linear intermediate, minimun and offer short and long versions", "want
-# use choice for the filters with defaults set to what we consider best": short intermediate for CD rates, short linear
-# for hi-res; ledger STAGE 1 STUDY): the converter to DSD's UpsampleFilterCD and UpsampleFilterHiRes, PCM's own
-# UpsamplePCMFilterCD and UpsamplePCMFilterHiRes (Simon 2026-11-04: "Separate for PCM"), with the same defaults. The
-# filter sits at the lower rate's Nyquist, going up or down. Neither ffmpeg nor soxr is needed for either.
+# use choice for the filters with defaults set to what we consider best": short intermediate 80% for CD rates since
+# 2026-12-03, short intermediate before, short linear for hi-res; ledger STAGE 1 STUDY): the converter to DSD's
+# UpsampleFilterCD and UpsampleFilterHiRes, PCM's own UpsamplePCMFilterCD and UpsamplePCMFilterHiRes (Simon
+# 2026-11-04: "Separate for PCM"), with the same defaults. The filter sits at the lower rate's Nyquist, going up or
+# down. Neither ffmpeg nor soxr is needed for either.
 # Since 0.1.72.44 a family of filters, picked from one dropdown by name, length and phase (Simon 2026-11-06, ledger THE
 # FILTER FAMILY): Kaiser (short, long, xlong: its names as before, so a stored choice carries over), Gaussian
 # (gauss-short, -medium, -long), Half-band and Slow roll-off (leaky, for listening), each linear, intermediate or
@@ -89,7 +90,7 @@ sub filterNames { return @FILTERS }
 # new name is never refused (0.1.72.52's int80 and int70, first committed with 0.1.72.55, carry digits, which a
 # letters-and-hyphens check had refused, both filters then the defaults; ledger `THE D RULE DROPS AN INT80 OR INT70 FILTER`)
 my $PAIR = do { my $n = join '|', map { quotemeta } @FILTERS; qr/^(?:$n),(?:$n)$/ };
-use constant DEFAULT_FILTER_CD    => 'short-int';
+use constant DEFAULT_FILTER_CD    => 'short-int80';
 use constant DEFAULT_FILTER_HIRES => 'short-lin';
 
 # The player's two filters as the engine's --upfilter takes them, "<CD>,<hi-res>": one the page offers, else the default.

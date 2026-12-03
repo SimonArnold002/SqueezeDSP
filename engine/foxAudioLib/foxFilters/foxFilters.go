@@ -4,19 +4,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"math/rand"
 	"strconv"
 	"strings"
 	"sync"
 
 	foxConvolver "github.com/Foxenfurter/foxAudioLib/foxConvolverPartition" // CHANGED: Use partitioned convolver
 	"github.com/Foxenfurter/foxAudioLib/foxLog"
-	"github.com/Foxenfurter/foxAudioLib/foxNormalizer"
 	"github.com/Foxenfurter/foxAudioLib/foxPEQ"
 )
 
 const packageName = "foxFilters"
-const signalDivisor = 3 // when we calculate the signal block length we divide the sample rate by this number
 
 type PlayerConfig struct {
 	Filters     []BiquadFilter
@@ -49,11 +46,6 @@ type Loudness struct {
 	ListeningLevel float64
 }
 
-type rawClientConfig struct {
-	Client map[string]json.RawMessage `json:"Client"`
-}
-
-// CleanUpImpulse removes any leading or trailing silence from the impulse
 func NewPEQFilter(targetSampleRate int, myLogger *foxLog.Logger) *foxPEQ.PEQFilter {
 	myPEQ := foxPEQ.NewPEQFilter(targetSampleRate, 15) // Create a single PEQFilter
 	myPEQ.DebugFunc = myLogger.Debug
@@ -184,6 +176,7 @@ func BuildPlayerConfig(raw map[string]json.RawMessage) (*PlayerConfig, error) {
 
 }
 
+// CleanUpImpulse removes any leading or trailing silence from the impulse
 func CleanUpImpulse(myImpulse [][]float64, sampleRate int, thresholdDB float64, myLogger *foxLog.Logger) ([][]float64, error) {
 	const (
 		windowTaper = 0.010 // 10ms window taper time (seconds)
@@ -428,7 +421,7 @@ func GetCrossfeedParams(level string) *CrossfeedParams {
 		}
 	case "medium":
 		return &CrossfeedParams{
-			FeedLinear: math.Pow(10, -6.0/20.0), // -3dB temporarily for testing
+			FeedLinear: math.Pow(10, -6.0/20.0), // -6 dB
 			LPCutoffHz: 700.0,
 			DelayMs:    0.2,
 		}
@@ -489,38 +482,13 @@ func BuildPEQFilter(
 
 	}
 
-	/*	myLogger.Debug(packageName + fmt.Sprintf(" Coefficient count: %d", len(myPEQ.FilterCoefficients)))
-		for _, c := range myPEQ.FilterCoefficients {
-			myLogger.Debug(packageName + fmt.Sprintf(" b: %.10f, %.10f, %.10f", c.B[0], c.B[1], c.B[2]))
-			myLogger.Debug(packageName + fmt.Sprintf(" a: %.10f, %.10f, %.10f", c.A[0], c.A[1], c.A[2]))
-		}
-	*/
 	if generateImpulse {
 		myLogger.Debug(packageName + ": PEQ Filter Built - using " + fmt.Sprintf(" %v", numberOfFilters) + " filters")
 		myPEQ.UpdateFilterLength()
-		//myPEQ.GenerateFilterImpulse()
 
 	}
 
 	return &myPEQ, nil
-}
-
-func NormalizeImpulse(myImpulse [][]float64, targetLevel float64, myLogger *foxLog.Logger) ([][]float64, error) {
-	const functionName = "NormalizeImpulse"
-	const MsgHeader = packageName + ": " + functionName + ": "
-	myLogger.Debug(MsgHeader + "Normalizing impulse...")
-	maxGain := 0.0
-
-	for i := range myImpulse {
-		maxGain = math.Max(maxGain, foxConvolver.MaxGainFromFFT(myImpulse[i]))
-
-	}
-	myLogger.Debug(MsgHeader + "Normalizing using gain: " + fmt.Sprintf("%.4f", maxGain))
-	for i := range myImpulse {
-		myImpulse[i] = foxNormalizer.NormalizeAudioChannel(myImpulse[i], targetLevel, maxGain)
-	}
-
-	return myImpulse, nil
 }
 
 // CombineFilters - Combine the filter impulse with the PEQ impulse and handle appropriate scenarios where one, both or neither are present
@@ -534,7 +502,6 @@ func CombineFilters(filterImpulse [][]float64, myPEQ *foxPEQ.PEQFilter, NumChann
 	err := error(nil)
 	hasFIR := len(filterImpulse) > 0
 	hasPEQ := len(myPEQ.FilterCoefficients) > 0
-	//NeedNormalization := false
 	// Handle Channel Mapping (Mono FIR to Stereo)
 
 	if hasFIR && len(filterImpulse) == 1 && NumChannels == 2 {
@@ -644,34 +611,7 @@ func ApplyPEQToFIR(firImpulse [][]float64, peq *foxPEQ.PEQFilter, sampleRate int
 		merged[ch] = current
 	}
 
-	// Optional: Trim using your existing CleanUpImpulse (which works on [][]float64)
-	// trimmed, _ := CleanUpImpulse(merged, sampleRate, -80.0, logger)
-	// return trimmed
 	return merged
-}
-
-// MergePEQandFIRFilters takes the PEQ impulse and the FIR impulse(s) and merges them together using convolution, returning the raw merged impulse data.
-func MergePEQandFIRFilters(myPEQ []float64, impulseSamples [][]float64, targetSampleRate int, myLogger *foxLog.Logger) [][]float64 {
-
-	mergedImpulses := make([][]float64, len(impulseSamples))
-	var wg sync.WaitGroup
-
-	for i := range impulseSamples {
-		wg.Add(1)
-		go func(channel int) {
-			defer wg.Done()
-
-			// Create a temporary convolver just for the math
-			// We use the PEQ as the "Filter" and the FIR file as the "Input Signal" (or vice versa, convolution is commutative)
-			tempConvolver := foxConvolver.NewPartitionedConvolver(myPEQ, targetSampleRate)
-
-			// ConvolveFFT returns the resulting float slice
-			mergedImpulses[channel] = tempConvolver.ConvolveFFT(impulseSamples[channel])
-		}(i)
-	}
-	wg.Wait()
-
-	return mergedImpulses
 }
 
 // dBFS to Linear RMS
@@ -682,24 +622,6 @@ func dBFSToLinear(dBFS float64) float64 {
 // simple width coefficient keeps centre channels gain vs crushing it with more complex function
 func GetWidthCoefficients(widthDB float64) (float64, float64) {
 	return 0.5, 0.5 * dBFSToLinear(widthDB)
-}
-
-// Function to calculate width coefficients
-func GetWidthCoefficientsComplex(widthDB float64) (float64, float64) {
-	if widthDB == 0 {
-		return 0.5, 0.5 // Correct neutral gains
-	}
-
-	midGainDB := -widthDB / 2
-	sideGainDB := widthDB / 2
-
-	midGainLinear := dBFSToLinear(midGainDB)
-	sideGainLinear := dBFSToLinear(sideGainDB)
-
-	sumSquares := midGainLinear*midGainLinear + sideGainLinear*sideGainLinear
-	k := math.Sqrt(0.5 / sumSquares) // Correct normalization
-
-	return midGainLinear * k, sideGainLinear * k
 }
 
 func GetChannelsGain(myConfig *PlayerConfig, numChannels int, myLogger *foxLog.Logger) []float64 {
@@ -727,61 +649,6 @@ func GetChannelsGain(myConfig *PlayerConfig, numChannels int, myLogger *foxLog.L
 		gains[i] = math.Max(0, math.Min(gains[i], 1.0))
 	}
 	return gains
-}
-
-// generateSineSweepWithSilence, generates a 1 second sine wave with a max peak of 1.0 for calibration of impulse
-func generateSineSweepWithSilence(sampleRate, durationSec, peak float64) []float64 {
-	numSamples := int(sampleRate * durationSec)
-	sweep := make([]float64, numSamples)
-	startFreq := 20.0  // 20 Hz
-	endFreq := 22000.0 // 22 kHz
-	t := 0.0
-
-	for i := range numSamples {
-		freq := startFreq * math.Pow(endFreq/startFreq, t/durationSec)
-		sweep[i] = peak * math.Sin(2*math.Pi*freq*t)
-		t += 1.0 / sampleRate
-	}
-
-	// Add 10 ms of silence at start/end
-	padSamples := int(0.01 * sampleRate) // 10 ms
-	paddedSweep := make([]float64, len(sweep)+2*padSamples)
-	copy(paddedSweep[padSamples:padSamples+len(sweep)], sweep)
-	return paddedSweep
-}
-
-func generateWhiteNoise(sampleRate, durationSec float64, peak float64) []float64 {
-	numSamples := int(sampleRate * durationSec)
-	noise := make([]float64, numSamples)
-
-	for i := 0; i < numSamples; i++ {
-		noise[i] = (rand.Float64()*2 - 1) * peak
-	}
-	return noise
-}
-
-// CalibrateImpulse runs a 1 second sweep through the impulse and returns the peak value
-// CHANGED: Uses partitioned convolver
-func CalibrateImpulse(impulse []float64, sampleRate float64) float64 {
-	var output []float64
-	fastCalibration := false
-	if fastCalibration {
-		sweep := generateWhiteNoise(sampleRate, 0.1, 1.0)
-		// in this scenario the sweep is likely shorter than the impulse so invert it
-
-		myConvolver := foxConvolver.NewPartitionedConvolver(sweep, int(sampleRate)) // CHANGED: Use constructor
-		output = myConvolver.ConvolveFFT(impulse)
-	} else {
-		sweep := generateSineSweepWithSilence(sampleRate, 0.25, 1.0)
-		myConvolver := foxConvolver.NewPartitionedConvolver(sweep, int(sampleRate)) // CHANGED: Use constructor
-
-		output = myConvolver.ConvolveFFT(sweep)
-	}
-	// Trim pre/post silence (10 ms) from output
-	padSamples := int(0.01 * sampleRate) // 10 ms
-	validOutput := output[padSamples : len(output)-padSamples]
-
-	return foxNormalizer.CalculateMaxGain(validOutput)
 }
 
 // Delay structure for managing delay processing
@@ -822,51 +689,6 @@ func (d *Delay) AddDelay(channel int, delayMs float64) {
 	}
 }
 
-func createPeakingFilter(filterType string, pf struct {
-	Gain  json.Number `json:"gain"`
-	Freq  json.Number `json:"freq"`
-	Slope json.Number `json:"q"`
-}) BiquadFilter {
-	return BiquadFilter{
-		FilterType: filterType,
-		Enabled:    isNotZeroValue(pf.Gain), // Assume enabled if present
-		Frequency:  parseNumber(pf.Freq),
-		Gain:       parseNumber(pf.Gain),
-		SlopeType:  "Q",
-		Slope:      parseNumber(pf.Slope),
-	}
-}
-
-func createShelfFilter(filterType string, sf struct {
-	Gain    json.Number `json:"gain"`
-	Freq    json.Number `json:"freq"`
-	Slope   json.Number `json:"slope"`
-	Enabled json.Number `json:"enabled"`
-}) BiquadFilter {
-	return BiquadFilter{
-		FilterType: filterType,
-		Enabled:    parseBool(sf.Enabled), // Assume enabled if present
-		Frequency:  parseNumber(sf.Freq),
-		Gain:       parseNumber(sf.Gain),
-		SlopeType:  "Q",
-		Slope:      parseNumber(sf.Slope),
-	}
-}
-
-func createPassFilter(filterType string, pf struct {
-	Freq    json.Number `json:"freq"`
-	Slope   json.Number `json:"q"`
-	Enabled json.Number `json:"enabled"`
-}) BiquadFilter {
-	return BiquadFilter{
-		FilterType: filterType,
-		Enabled:    parseBool(pf.Enabled), // Assume enabled if present
-		Frequency:  parseNumber(pf.Freq),
-		SlopeType:  "Q",
-		Slope:      parseNumber(pf.Slope),
-	}
-}
-
 func parseRaw2Number(rawMsg json.RawMessage) (json.Number, error) {
 	var num json.Number
 	err := json.Unmarshal(rawMsg, &num)
@@ -888,26 +710,6 @@ func parseNumber(n json.Number) float64 {
 func parseBool(n json.Number) bool {
 	s := n.String()
 	return s == "1" || strings.ToLower(s) == "true"
-}
-
-func isNullFilter(values ...json.Number) bool {
-	for _, v := range values {
-		if v.String() != "null" {
-			return false
-		}
-	}
-	return true
-}
-
-func isNotZeroValue(n json.Number) bool {
-	if s := n.String(); s != "" && s != "null" {
-		f, _ := strconv.ParseFloat(s, 64)
-		if f == 0 {
-			return false
-		}
-		return true
-	}
-	return true
 }
 
 // Crossfeed

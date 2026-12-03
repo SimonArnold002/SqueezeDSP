@@ -35,7 +35,7 @@ type AudioEncoder struct {
 
 	DebugFunc           func(string) // enables the use of an external debug function supplied at the application level - expect to use foxLog
 	DebugOn             bool         //enables debugging
-	AdapterPath         string       // add this
+	AdapterPath         string
 	Encoder             EncoderInterface
 	Peak                float64
 	NumSamples          int64
@@ -77,7 +77,6 @@ func (myEncoder *AudioEncoder) WritesStdout() bool {
 type EncoderInterface interface {
 	EncodeHeader() ([]byte, error)
 	EncodeData(samples [][]float64) ([]byte, error)
-	//EncodeSingleChannel(buffer []float64) ([]byte, error)
 	GetPeak() float64
 	SetFormatType(formatType foxWavEncoder.FormatType)
 }
@@ -96,7 +95,6 @@ func (myEncoder *AudioEncoder) Initialise() error {
 
 	const functionName = "Initialise"
 
-	//myEncoder.debug(fmt.Sprintf(packageName + ":" + functionName + "  Creating Header..."))
 	var err error
 	// Remove existing file if it exists and a filename is provided
 	if myEncoder.Filename != "" { // Only check for existing file if filename is not blank
@@ -111,7 +109,6 @@ func (myEncoder *AudioEncoder) Initialise() error {
 		}
 
 	}
-	//myEncoder.debug(fmt.Sprintf(packageName + ":" + functionName + "  decide which encoder to use..."))
 
 	// Decide which encoder to use
 	switch strings.ToUpper(myEncoder.Type) {
@@ -205,15 +202,9 @@ func (myEncoder *AudioEncoder) Initialise() error {
 		}
 	}
 
-	//myEncoder.debug(fmt.Sprintf(packageName + ":" + functionName + "  Finished Header..."))
 	myEncoder.debug(fmt.Sprintf(packageName+":"+functionName+" Header SampleRate: [%v] Channels: [%v] BitDepth: [%v] Size [%v] ",
 		myEncoder.SampleRate, myEncoder.NumChannels, myEncoder.BitDepth, myEncoder.Size))
 	return err
-}
-
-// Expose the methods
-func (myEncoder *AudioEncoder) EncodeHeader() error {
-	return myEncoder.writeHeader()
 }
 
 // Call low level encoder to convert [][]float64 samples to bytesream of choice, and then call output writer
@@ -238,103 +229,9 @@ func (myEncoder *AudioEncoder) EncodeData(buffer [][]float64) error {
 	return err
 }
 
-// EncoderStatus struct
-/*
-type EncoderStatus struct {
-	EncodedSamples  int64
-	BufferedSamples int64
-	StartTime       time.Time
-}
-*/
-/*
-func (myEncoder *AudioEncoder) EncodeSingleChannel(buffer []float64) ([]byte, error) {
-	return myEncoder.Encoder.EncodeSingleChannel(buffer)
-}
-*/
 // Wraps the encoder into a channel based function that takes a stream of bytes, throttleInputChannel as duration and a wait group
 // the optional throttleInputChannel will send the number of samples processed so far to be used by the feeding function in order to slow down any processing
 // this function is optimized for speed and will use a buffer to store complete samples before encoding
-
-func (myEncoder *AudioEncoder) WriteBytesChannel(
-	BytesChannel <-chan []byte,
-	throttleInputChannel chan<- int64,
-) error {
-	const functionName = "WriteBytesChannel"
-	myEncoder.debug(fmt.Sprintf("%s:%s: Starting", packageName, functionName))
-
-	var (
-		totalSamples  int64
-		bytesPerFrame = myEncoder.BitDepth / 8 * myEncoder.NumChannels
-		targetBytes   = TargetBytesPerWrite // 8192 or other frame-aligned value
-		buffer        []byte
-	)
-
-	// Calculate how many complete samples we can fit in targetBytes
-	targetSamples := targetBytes / bytesPerFrame
-	targetBytes = targetSamples * bytesPerFrame // Ensure byte alignment
-
-	myEncoder.debug(fmt.Sprintf("%s:%s: Target samples: %d (Target Bytes %d bytes)",
-		packageName, functionName, targetSamples, targetBytes))
-
-	for chunk := range BytesChannel {
-		if BytesChannel == nil { // Ensuring we don't process unexpected nil chunks
-			myEncoder.debug(fmt.Sprintf("%s:%s: Bytes Channel closed, breaking loop", packageName, functionName))
-			break
-		}
-		buffer = append(buffer, chunk...)
-		// Process complete frames from buffer
-		for len(buffer) >= targetBytes {
-			frame := buffer[:targetBytes]
-
-			// Write the complete frame
-			if err := myEncoder.writeData(frame); err != nil {
-				return fmt.Errorf("%s:%s: write error: %w", packageName, functionName, err)
-			}
-
-			totalSamples += int64(targetSamples)
-
-			// Update throttle channel
-			if throttleInputChannel != nil {
-				throttleInputChannel <- totalSamples
-			}
-			myEncoder.debug(fmt.Sprintf("%s:%s: inner loop - %d bytes", packageName, functionName, len(buffer)))
-			// Remove processed data from buffer
-			buffer = buffer[targetBytes:]
-		}
-		if len(chunk) == 0 && len(buffer) < targetBytes { // Ensuring we don't process unexpected nil chunks
-			myEncoder.debug(fmt.Sprintf("%s:%s: No more data but buffer residual too small to process", packageName, functionName))
-			break
-		}
-		//let's print a debug message
-		myEncoder.debug(fmt.Sprintf("%s:%s: Still writing %d chunk length %d bytes", packageName, functionName, len(chunk), len(buffer)))
-	}
-
-	// Flush remaining data (partial frame)
-	if len(buffer) > 0 {
-		myEncoder.debug(fmt.Sprintf("%s:%s: Flushing final %d bytes",
-			packageName, functionName, len(buffer)))
-
-		if err := myEncoder.writeData(buffer); err != nil {
-			return fmt.Errorf("%s:%s: final write error: %w", packageName, functionName, err)
-		}
-		totalSamples += int64(len(buffer) / bytesPerFrame)
-	} else {
-		//let's print a debug message
-		myEncoder.debug(fmt.Sprintf("%s:%s: Finished writing - No data to flush", packageName, functionName))
-	}
-	// Final throttle update
-	if throttleInputChannel != nil {
-		select {
-		case throttleInputChannel <- totalSamples:
-		default: // Avoid blocking if the channel isn't ready
-		}
-		close(throttleInputChannel)
-	}
-	myEncoder.NumSamples = totalSamples
-	myEncoder.debug(fmt.Sprintf("%s:%s: Completed. Total samples: %d",
-		packageName, functionName, totalSamples))
-	return nil
-}
 
 // Wraps the encoder into a channel based function that takes a stream of inputSamples as [][]float64, throttleInputChannel as duration and a wait group
 // the optional throttleInputChannel will send a delay based upont the encoder processing time to be used by the feeding function in order to slow down any processing
@@ -418,7 +315,6 @@ func (myEncoder *AudioEncoder) EncodeSamplesChannel(
 	}
 	// Finalize adapter (if used)
 	if myEncoder.adapterEncoder != nil {
-		//finalData, err := myEncoder.adapterEncoder.Finish()
 		if err := myEncoder.adapterEncoder.Finish(); err != nil {
 			return fmt.Errorf("%s:%s: finish failed: %w", packageName, functionName, err)
 		}
@@ -437,7 +333,6 @@ func (myEncoder *AudioEncoder) writeHeader() error {
 	if err != nil {
 		return errors.New(packageName + ":" + functionName + ": " + err.Error())
 	}
-	//myEncoder.debug(fmt.Sprintf(packageName + ":" + functionName + "  writing header.."))
 
 	err = myEncoder.writeData(headerBytes)
 	if err != nil {

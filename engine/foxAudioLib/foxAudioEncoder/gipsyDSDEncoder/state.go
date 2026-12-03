@@ -145,9 +145,6 @@ func (e *Encoder) HeldBits() int64 {
 	return n
 }
 
-// L: DSD samples a PCM frame in (after Open)
-func (e *Encoder) Factor() int { return e.L }
-
 // State encodes the encoder's place in the stream; after CloseHeld only.
 func (e *Encoder) State() ([]byte, error) {
 	if !e.held {

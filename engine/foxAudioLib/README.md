@@ -6,17 +6,16 @@
 
 - **Audio I/O**
   - Flexible decoder and encoder with plugin support
-  - Buffered stdin reader for interactive/pipe workflows
+  - A check for audio piped in on stdin
 
 - **Signal Processing**
-  - Direct and partitioned convolution (low-latency, efficient)
-  - FFT implementations (internal and RustFFT wrapper)
+  - Partitioned convolution (low-latency, efficient)
+  - FFT (internal, with cached twiddle factors)
 
 - **DSP Utilities**
   - Parametric EQ builder
-  - Normalization and peak/FFT gain tools
+  - A filter's peak and in-band RMS gain
   - Optional high-quality resampling via SoX
-  - Test signal generator
   - Integrated logging
 
 ### Design

@@ -117,8 +117,8 @@ type Choice struct {
 }
 
 var (
-	DefaultCD    = Choice{Phase: Intermediate} // Kaiser short, intermediate (Simon 2026-11-04)
-	DefaultHiRes = Choice{Phase: Linear}       // Kaiser short, linear
+	DefaultCD    = Choice{Phase: Int80}  // Kaiser short, intermediate 80% (Simon 2026-12-03; intermediate until then)
+	DefaultHiRes = Choice{Phase: Linear} // Kaiser short, linear
 )
 
 var (

@@ -6,7 +6,6 @@ package foxWavReader
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -77,80 +76,8 @@ type WaveFile struct {
 
 const packageName = "FoxWavReader"
 
-//	Getters and Setters
-//
-// ------------Getters----------------------------------------
-// GetSampleRate returns the sample rate of the FoxDecoder.
-func (fd *WavReader) GetSampleRate() int {
-	return fd.SampleRate
-}
-
-// GetBitDepth returns the bit depth of the FoxDecoder.
-func (fd *WavReader) GetBitDepth() int {
-	return fd.BitDepth
-}
-
-// GetNumChannels returns the number of channels in the FoxDecoder.
-func (fd *WavReader) GetNumChannels() int {
-	return fd.NumChannels
-}
-
-// GetSize returns the size of the FoxDecoder.
-func (fd *WavReader) GetSize() uint32 {
-	return fd.Size
-}
-
-// GetReaderCursor returns the reader cursor position of the FoxDecoder.
-func (fd *WavReader) GetReaderCursor() int {
-	return fd.ReaderCursor
-}
-
-// SetEndianess sets the Endianess field of FoxDecoder.
-func (fd *WavReader) GetLittleEndian() bool {
-	return fd.LittleEndian
-
-}
-func (fd *WavReader) GetAudioFormatString() string {
-	return fmt.Sprintf("%d", fd.AudioFormat)
-}
-
 func (fd *WavReader) GetMaxDataSize() uint32 {
 	return maxDataSize
-}
-
-func (fd *WavReader) GetAudioFormat() WaveFormat {
-	return fd.AudioFormat
-}
-
-// --------------Setters--------------------------------
-// SetSampleRate sets the SampleRate field of FoxDecoder.
-func (fd *WavReader) SetSampleRate(sampleRate int) {
-	fd.SampleRate = sampleRate
-}
-
-// SetBitDepth sets the BitDepth field of FoxDecoder.
-func (fd *WavReader) SetBitDepth(bitDepth int) {
-	fd.BitDepth = bitDepth
-}
-
-// SetNumChannels sets the NumChannels field of FoxDecoder.
-func (fd *WavReader) SetNumChannels(numChannels int) {
-	fd.NumChannels = numChannels
-}
-
-// SetSize sets the Size field of FoxDecoder.
-func (fd *WavReader) SetSize(size uint32) {
-	fd.Size = size
-}
-
-// SetReaderCursor sets the ReaderCursor field of FoxDecoder.
-func (fd *WavReader) SetReaderCursor(readerCursor int) {
-	fd.ReaderCursor = readerCursor
-}
-
-// SetEndianess sets the Endianess field of FoxDecoder.
-func (fd *WavReader) SetLittleEndian(endianNess bool) {
-	fd.LittleEndian = endianNess
 }
 
 const scale8Bit float64 = 1 / 128.0
@@ -173,8 +100,6 @@ func (FD *WavReader) ConvertBytesToFloat64(myBytes []byte) ([][]float64, error) 
 	}
 
 	var rawPeak float64
-	//header := *(*reflect.SliceHeader)(unsafe.Pointer(&myBytes))
-	//dataPtr := unsafe.Pointer(header.Data)
 	dataPtr := unsafe.Pointer(unsafe.SliceData(myBytes))
 
 	switch FD.BitDepth {
@@ -458,10 +383,6 @@ func (FD *WavReader) DecodeInput(DecodedSamplesChannel chan [][]float64) error {
 				filledBytes = 0 // Discard partial frame
 			}
 		}
-		//msgcounter++
-		//if msgcounter%100 == 0 {
-		//	FD.debug(fmt.Sprintf("Decode ongoing. filled Bytes + buffered: %d, buffered %d, TotalBytes %d, %d Expected Size, EOF %t", filledBytes+bufferedInput.Buffered(), bufferedInput.Buffered(), TotalBytes, FD.Size, eofReceived))
-		//}
 		// Exit condition: the input or the data chunk has ended and everything read is processed
 		if eofReceived && filledBytes == 0 {
 			break
@@ -479,8 +400,7 @@ type WaveFormatEx struct {
 }
 
 var (
-	waveFormatExPCM = NewWaveFormatExString("1f0e8ffb-9db2-4f16-a2ef-47481f5dc9e5")
-	//waveFormatExIEEEFloat                = NewWaveFormatExString("d478b09e-bcb9-4038-afe1-def76ec94512")
+	waveFormatExPCM                      = NewWaveFormatExString("1f0e8ffb-9db2-4f16-a2ef-47481f5dc9e5")
 	waveFormatExIEEEFloat                = NewWaveFormatExString("00000003-0000-0010-8000-00AA00389B71")
 	AMBISONIC_B_FORMAT_PCMPCMguid        = NewWaveFormatExString("e8f32218-3fc1-4361-9f41-abf9b3b72260")
 	AMBISONIC_B_FORMAT_IEEE_FLOATPCMguid = NewWaveFormatExString("00000003-0721-11d3-8644-C8C1CA000000")
@@ -510,27 +430,6 @@ func NewWaveFormatExBytes(guid []byte) WaveFormatEx {
 	var waveFormatEx WaveFormatEx
 	copy(waveFormatEx.GUID[:], guid)
 	return waveFormatEx
-}
-
-func (wf *WaveFormatEx) Equals(other *WaveFormatEx) bool {
-	//return wf.GUID == other.GUID
-	return bytes.Equal(wf.GUID[:], other.GUID[:]) // Compare raw bytes, not structs
-}
-
-func (wf *WaveFormatEx) GetHashCode() int {
-	return hash(wf.GUID[:])
-}
-
-func (wf *WaveFormatEx) String() string {
-	return fmt.Sprintf("%x", wf.GUID)
-}
-
-func hash(bytes []byte) int {
-	var result int
-	for _, b := range bytes {
-		result = (result << 5) - result + int(b)
-	}
-	return result
 }
 
 type WaveFormat uint16
@@ -722,11 +621,6 @@ func (fd *WavReader) DecodeWavHeader() error {
 		if err != nil {
 			return err
 		}
-		//if w.bigEndian {
-		//	chunkSizeBytes := make([]byte, 4)
-		//	binary.BigEndian.PutUint32(chunkSizeBytes, uint32(chunkSize))
-		//	chunkSize = int32(binary.BigEndian.Uint32(chunkSizeBytes))
-		//	}
 
 		if w.dataOffset+int64(chunkSize) > int64(w.length) {
 			return errors.New(packageName + functionName + ": file could not be read: invalid 'fmt' chunk size")
@@ -734,9 +628,6 @@ func (fd *WavReader) DecodeWavHeader() error {
 
 		_, err = w.readBytesFromInput(fd.Input, int(chunkSize))
 		// Skip chunkSize bytes without buffering
-		//_, err = io.CopyN(io.Discard, fd.Input, int64(chunkSize))
-
-		//w.pos += int64(chunkSize) // Update position tracking if needed
 
 		if err != nil {
 			return err
@@ -810,7 +701,6 @@ func (fd *WavReader) DecodeWavHeader() error {
 						return err
 					}
 					w.formatEx = NewWaveFormatExBytes(guidBytes)
-					//		w.dataOffset += 16
 					skip = 40
 
 					if w.formatEx == waveFormatExPCM {
@@ -902,19 +792,10 @@ func (fd *WavReader) DecodeWavHeader() error {
 		if w.pos+int64(miscSize) > int64(w.length) {
 			return errors.New(packageName + functionName + ": file could not be read: invalid data chunk size")
 		}
-		//if w.dataOffset+int64(miscSize) > int64(w.length) {
-		//	return errors.New(packageName + functionName + ": file could not be read: invalid data chunk size")
-		//}
-		//if w.bigEndian {
-		//	miscSizeBytes := make([]byte, 4)
-		//	binary.BigEndian.PutUint32(miscSizeBytes, uint32(miscSize))
-		//	miscSize = int32(binary.BigEndian.Uint32(miscSizeBytes))
-		//}
 
 		// Skip chunkSize bytes without buffering
 		_, err = io.CopyN(io.Discard, fd.Input, int64(miscSize))
 		w.pos += int64(miscSize) // Update position tracking if needed
-		//_, err = w.readBytesFromInput(fd.Input, int(miscSize))
 
 		if err != nil {
 			return err
@@ -923,7 +804,6 @@ func (fd *WavReader) DecodeWavHeader() error {
 		if err != nil {
 			return err
 		}
-		//	w.dataOffset += 4
 	}
 	if w.data == "data" {
 		w.dataSize, err = w.readUInt32FromInput(fd.Input)
@@ -963,11 +843,6 @@ func (fd *WavReader) DecodeWavHeader() error {
 
 	}
 	// Convert dataSize to host order if BigEndian
-	//if w.bigEndian {
-	//	dataSizeBytes := make([]byte, 4)
-	//	binary.BigEndian.PutUint32(dataSizeBytes, w.dataSize)
-	//	w.dataSize = binary.BigEndian.Uint32(dataSizeBytes)
-	//}
 
 	// See if we can read this
 	if w.numChannels > 0 {
@@ -995,7 +870,6 @@ func (fd *WavReader) DecodeWavHeader() error {
 	}
 	if w.ok {
 		w.max = uint32(float64(w.dataSize) / (float64(w.bitsPerSample) / 8) / float64(w.numChannels))
-		//w.max = uint32((uint32(w.dataSize) / (uint32(w.bitsPerSample / 8))) / uint32(w.numChannels))
 		if w.dataSize == maxDataSize {
 			// SqueezeDSP fork: to stderr; stdout is the audio (ledger THE ENGINE PRINTS INTO THE AUDIO)
 			fmt.Fprintln(os.Stderr, packageName+functionName+": Wave file: unknown size from header")
@@ -1025,10 +899,9 @@ func (fd *WavReader) DecodeWavHeader() error {
 	fd.debug("WavReader DecodeWavHeader: Offset:" + fmt.Sprint(w.dataOffset) + " Pos:" + fmt.Sprint(w.pos))
 	fd.ReaderCursor = int(w.pos)
 	fd.AudioFormat = w.audioFormat
-	//fd.Size = w.length
 	if w.dataSize == maxDataSize { //|| w.dataSize == 0xFFFFFFFF {
-		w.max = math.MaxUint32     // Treat as "unknown length"
-		fd.IgnoreDataLength = true // Add this flag to your WavReader struct
+		w.max = math.MaxUint32 // Treat as "unknown length"
+		fd.IgnoreDataLength = true
 	}
 	fd.Size = w.dataSize
 	switch fd.BitDepth {

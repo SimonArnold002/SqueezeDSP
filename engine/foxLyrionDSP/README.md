@@ -6,17 +6,21 @@ This is the core signal processing engine that powers the [SqueezeDSP plugin](ht
 
 > **End users** — you do not need this repository. Install the plugin directly via the Lyrion third-party plugins list. See the [SqueezeDSP repository](https://github.com/Foxenfurter/SqueezeDSP) for installation instructions.
 
+> **This copy** is the SqueezeDSP fork's: Fox's source with our changes. What changed, how to build it and its
+> tests are in [`../README.md`](../README.md); the description below is Fox's, corrected where this copy differs.
+
 ---
 
 ## Overview
 
-foxLyrionDSP is invoked by Lyrion's transcoding system as part of a pipeline, for example:
+foxLyrionDSP is invoked by Lyrion's transcoding system as part of a pipeline, for example the plugin's rule for a FLAC
+track to a player taking FLAC:
 
 ```
-flac -dcs -- $FILE$ | foxLyrionDSP --id="xx:xx:xx:xx:xx:xx" --wav=true --wovo=true --d=24 | flac -cs -0 --totally-silent -
+[flac] -dcs --force-raw-format --endian=little --sign=signed $START$ $END$ -- $FILE$ | SqueezeDSP --trackURL=$URL$ --Clientid="$CLIENTID$" --bitsout=24 --formatin=PCM --be=false --bitsin=$SAMPLESIZE$ --samplerate=$SAMPLERATE$ --channels=$CHANNELS$ --formatout=WAV | [flac] -cs -0 --totally-silent --ignore-chunk-sizes -
 ```
 
-It reads settings for the given player ID from the SqueezeDSP configuration, applies the configured DSP chain, and passes the processed audio downstream.
+It reads settings for the given player ID from the SqueezeDSP configuration, applies the configured DSP chain, and passes the processed audio downstream: here as WAV, which LMS's own `flac` encodes. (`--formatout=FLC`, the engine encoding FLAC itself, is only the diagnostic OutputPath `engine`.)
 
 ---
 
@@ -39,7 +43,7 @@ Input is processed from the Lyrion transcoding chain. Output is **24-bit FLAC** 
 
 Audio formats with custom transcoding profiles: `aac, aif, alc, alcx, ape, flc, mov, mp3, mp4, mp4x, mpc, ogg, ogf, ops, spt, wav, wma, wmal, wmap, wvp`
 
-DSD and MQA are not supported.
+MQA is not supported. DSD (DSF, DFF) is decoded by this copy's own decoder, and DSD can be output: `../README.md`.
 
 ---
 
@@ -49,10 +53,9 @@ DSD and MQA are not supported.
 
 | Package | Purpose |
 |---|---|
-| `LyrionDSPFilters` | Filter design and coefficient calculation (PEQ, shelf, pass filters, FIR) |
 | `LyrionDSPProcessAudio` | Audio processing pipeline, sample conversion, convolver |
 | `LyrionDSPSettings` | Configuration loading and per-player settings management |
-| `LyrionTools` | Shared utilities |
+| `LyrionClient` | JSON-RPC client for the Lyrion server |
 
 ### Convolver
 
@@ -76,17 +79,7 @@ The convolver uses a **partitioned FFT** approach with a **ring buffer** to proc
 
 ## Building
 
-Requires Go 1.21 or later.
-
-**Build all targets (Windows):**
-```bat
-Build-All.bat
-```
-
-**Build test harness (Windows):**
-```bat
-Build-Test.bat
-```
+In this copy: `sh engine/build.sh` (`all` for the six platforms the plugin ships), Go 1.25 or later; see `../README.md`.
 
 **Manual cross-compilation:**
 ```bash
@@ -107,24 +100,27 @@ GOOS=windows GOARCH=amd64 go build -o foxLyrionDSP.exe ./foxLyrionDSP.go
 
 ## Testing
 
-A test harness is included for offline development and benchmarking:
-
-```bash
-go run dsp_tester.go
-```
-
-This allows processing of a local audio file through the DSP chain without requiring a running Lyrion instance.
+Each package's tests, one package at a time (`go test ./LyrionDSPProcessAudio/`); the ones to run for each change are
+named in `../README.md`.
 
 ---
 
 ## Command Line Arguments
 
+Parsed in `LyrionDSPSettings` (`--name=value` or `--name value`, names in any case); the full list, with what each
+takes, is the engine's usage text (`displayUsage` in `LyrionDSPSettings.go`, printed on a bad command line). The
+main ones:
+
 | Argument | Description |
 |---|---|
-| `--id` | Player MAC address — used to load the correct per-player settings |
-| `--wav` | Input is WAV format |
-| `--wovo` | Output WAV format |
-| `--d` | Output bit depth (typically `24`) |
+| `--clientid` | Player MAC address — used to load the correct per-player settings |
+| `--formatin` / `--formatout` | Input and output format |
+| `--bitsin` / `--bitsout` | Input and output bit depth |
+| `--samplerate`, `--channels`, `--be` | A raw PCM input's rate, channels and byte order |
+| `--input` | An input file in place of stdin |
+| `--skip` | Start part way in |
+
+The plugin's transcode rules (`SqueezeDSP/TemplateConfig.pm`) show them in use.
 
 ---
 

@@ -21,7 +21,7 @@ function InitialiseData()
         ExactLength: 1,         // "Exact track length": 1 for a player that needs a stream's true length first (Gapless.pm); on by default since 0.1.72.57 (Simon 2026-11-20)
         OutputFormat: "FLAC",   // or "PCM": 24-bit WAV with its header, for a player that reads one
         Upsample: "off",        // the Sample Rate Converter: "on" (PCM: the engine resamples before the DSP; Upsample.pm), or "dsd"
-        UpsamplePCMFilterCD: "short-int",    // PCM's filter for a source at 48 kHz and under: one of Upsample.pm's @FILTERS
+        UpsamplePCMFilterCD: "short-int80",    // PCM's filter for a source at 48 kHz and under: one of Upsample.pm's @FILTERS
         UpsamplePCMFilterHiRes: "short-lin", // ... and for hi-res (Upsample::pcmFilters, the engine's --upfilter)
         UpsampleTarget: "family", // or "fixed": every track, DSD included, to the player's top rate
         UpsampleMax: 0,         // 0: the player's top rate; or 768000, 384000, 192000, 96000 below it
@@ -29,7 +29,7 @@ function InitialiseData()
         DSDGain: 0,             // ... and its gain, dB: 0 or 6 (DSD plays 6 dB under PCM)
         UpsampleDSDRate: 2822400, // the Sample Rate Converter to DSD (Upsample "dsd"): 2822400, 5644800, 11289600, 22579200
         UpsampleDSDSource: "upsample", // ... a DSD file: "upsample" to that rate, "source" its own rate, or "untouched" (Upsample::dsdSource)
-        UpsampleFilterCD: "short-int",    // ... its filter for a source at 48 kHz and under: one of Upsample.pm's @FILTERS
+        UpsampleFilterCD: "short-int80",    // ... its filter for a source at 48 kHz and under: one of Upsample.pm's @FILTERS
         UpsampleFilterHiRes: "short-lin", // ... and for hi-res (Upsample::filters, the engine's --upfilter)
         DSDOut: 0,              // 1: with the converter off, a DSF goes out as DSD at its own rate (Configuration::dsdOut)
         DSDOutMod: "standard",  // DSD out's modulator: "standard", "clans" or "adaptive"
@@ -218,7 +218,6 @@ function SqueezeDSPGetList(callback)
 		onFailure: function() { alert('Failed'); },
 
 		onSuccess: function(response) {
-			// debugger;
 		var data = response.responseText.evalJSON(true);
 
 		callback(data);
@@ -230,7 +229,6 @@ function SqueezeDSPGetList(callback)
 
 function SqueezeDSPLogSummary(callback)
 {
-	//alert ('Getting Settings');
 	// calls plugin currentQuery
 	new Ajax.Request('/jsonrpc.js', {
 		method: 'post',
@@ -250,7 +248,6 @@ function SqueezeDSPLogSummary(callback)
 		onFailure: function() { alert('Failed'); },
 
 		onSuccess: function(response) {
-			// debugger;
 		var data = response.responseText.evalJSON();
 		callback(data);
 		
@@ -260,66 +257,6 @@ function SqueezeDSPLogSummary(callback)
 
 
 
-function SqueezeDSPSelectPreset()
-{
-	// Save this value (async)
-	// calls plugin setvalCommand - should drop through to loading preset
-	var myProperty='Preset';
-	var myVal = 'Joxy.preset.conf';
-	new Ajax.Request('/jsonrpc.js', {
-		method: 'post',
-		asynchronous: true,
-		postBody: Object.toJSON({
-			id: 1, 
-			method: 'slim.request', 
-			params: [
-				getCurrentPlayer(), 
-				[
-					'squeezedsp.setval',
-					'key:'+myProperty,
-					'val:'+myVal
-				]
-				]
-			}),
-			onFailure: function() { alert('Failed') },
-			onSuccess: function(response) { 	// debugger;
-			var data = response.responseText.evalJSON();
-			SqueezeDSPGetSettings(LocalUpdateSettings);
-			}
-		});
-	}
-
-function SqueezeDSPSelectValue(myProperty, myVal, callback)
-{
-	// calls plugin setvalCommand - should drop through to setpref command
-	// Save this value (async)
-
-	//alert (myProperty);
-	new Ajax.Request('/jsonrpc.js', {
-		method: 'post',
-		asynchronous: true,
-		postBody: Object.toJSON({
-			id: 1, 
-			method: 'slim.request', 
-			params: [
-				getCurrentPlayer(), 
-				[
-					'squeezedsp.setval',
-					'key:'+myProperty,
-					'val:'+myVal
-				]
-				]
-			}),
-			onFailure: function() { alert('Failed') },
-			onSuccess: function(response) { 	// debugger;
-			var data = response.responseText.evalJSON();
-			if(typeof callback !== 'undefined'){
-					SqueezeDSPGetSettings(callback);
-				};
-			//SqueezeDSPGetSettings(LocalUpdateSettings);
-			}
-		});
-	}
 function SqueezeDSPSavePreset(myVal, callback)
 {
 	// calls plugin saveasCommand
@@ -342,7 +279,6 @@ function SqueezeDSPSavePreset(myVal, callback)
 		onFailure: function() { alert('Failed'); },
 
 		onSuccess: function(response) {
-			// debugger;
 		var data = response.responseText.evalJSON();
 				
 		callback();
@@ -373,34 +309,6 @@ function SqueezeDSPDeletePreset(presetName, callback) {
     });
 }
 
-
-function SqueezeDSPSaveEQBand(myBand, myFreq, myGain, myQ)
-{
-				//calls plugin seteqCommand
-				new Ajax.Request('/jsonrpc.js', {
-					method: 'post',
-					asynchronous: true,
-					postBody: Object.toJSON({
-						id: 1, 
-						method: 'slim.request', 
-						params: [
-							getCurrentPlayer(), 
-							[
-								'squeezedsp.seteq',
-								'band:'+myBand,
-								'freq:'+myFreq,
-								'gain:'+myGain,
-								'q:'+myQ
-							]
-						]
-					}),
-					onFailure: function() { alert('Failed'); },
-					onSuccess: function(response) {
-					// debugger;
-						var data = response.responseText.evalJSON();
-					}
-				});
-}
 
 // Fetch current settings from server
 // Modified processing function
@@ -770,7 +678,6 @@ function SqueezeDSPClearLog(callback) {
         },
 
         onSuccess: function(response) {
-            // debugger;
             var data = response.responseText.evalJSON(true);
             
             // Check if we got an error from the server

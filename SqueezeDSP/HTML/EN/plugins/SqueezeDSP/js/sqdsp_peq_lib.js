@@ -36,22 +36,6 @@ class FoxPEQ {
         }
     }
 
-    // IIR Filter implementation
-    static IIRFilter(input, b, a, output) {
-        const N = input.length;
-        const M = b.length;
-        const y = new Array(N).fill(0);
-        const w = new Array(M).fill(0);
-
-        for (let n = 0; n < N; n++) {
-            y[n] = b[0] * input[n] + w[0];
-            for (let i = 1; i < M; i++) {
-                w[i - 1] = b[i] * input[n] + w[i] - a[i] * y[n];
-            }
-            output[n] = y[n];
-        }
-    }
-
     // Add coefficients to the filter
     addCoefficients(coeff) {
         this.FilterCoefficients.push(coeff);
@@ -440,17 +424,6 @@ let currentFilterIndex = null; // null means no single filter selected
 
 
 
-// Set current filter and update graph
-function setCurrentFilter(filterIndex) {
-    // If clicking the same filter again, deselect it
-    if (currentFilterIndex === filterIndex) {
-        currentFilterIndex = null;
-    } else {
-        currentFilterIndex = filterIndex;
-    }
-    updatePEQGraph();
-}
-
 
 /*---------------------------------------------------
   SqueezeDSP fork (0.1.72.57): reading a REW / AutoEQ / Equalizer APO filter file, and a shelf's Q and Slope, shared
@@ -543,11 +516,7 @@ console.log("All coefficients:", allFiltersResult.coefficients);
 const singleFilterResult = SqueezeDSPHelper.generateFromFilterIndex(SqueezeDSPData, 0, 48000);
 console.log("Single filter coefficients:", singleFilterResult.coefficients);
 
-// Example 3: Generate combined impulse response
-const combinedImpulse = SqueezeDSPHelper.generateCombinedImpulse(SqueezeDSPData, 48000);
-console.log("Combined impulse length:", combinedImpulse.length);
-
-// Example 4: Direct usage for custom filters
+// Example 3: Direct usage for custom filters
 const peq = new FoxPEQ(48000);
 peq.calcBiquadFilter("lowpass", 1000, -12, 0.7, "Q");
 peq.calcBiquadFilter("peak", 2000, 6, 2.0, "Q");
