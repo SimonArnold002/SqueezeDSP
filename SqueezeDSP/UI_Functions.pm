@@ -3,7 +3,7 @@ use strict;
 use JSON::XS;
 use MIME::Base64;
 use File::Copy;
-use File::Spec::Functions qw(catdir catfile);  # ADD THIS IMPORT
+use File::Spec::Functions qw(catdir catfile);
 use File::Basename;
 
 sub filtersQuery {
@@ -51,6 +51,8 @@ sub logsummaryQuery {
     my $trackcount = 0;
     my @reportlines;
     my @startvalues;
+    my $heldFor;    # (SqueezeDSP fork) the row the next DSF out line belongs to: its own peak line's, if it made one
+    my $heldNext;   # (SqueezeDSP fork) a stream cut short says what it held BEFORE its peak line: for that line's row
 
     Plugins::SqueezeDSP::Utils::debug("Opening log file " . $Plugins::SqueezeDSP::Plugin::logfile . " for " . $clientID);
     if (! -e $Plugins::SqueezeDSP::Plugin::logfile) {
@@ -66,9 +68,25 @@ sub logsummaryQuery {
         chomp($line);
         if (index($line, '=>') != -1 && index($line, $clientID) != -1) {
             $startline = $line;
+            $heldNext = undef;
+        }
+        if (index($line, 'DSF out (cut short):') != -1 && index($line, $clientID) != -1) {
+            ($heldNext) = $line =~ /(\d+) samples limited/;
+            next;
+        }
+        # (SqueezeDSP fork, 0.1.72.46) DSF out's own line, straight after its track's peak line: the samples it held at
+        # the limit, before the interpolator and after it. The pages call a DSD track clipped only when it held one:
+        # its peak is against DSD's full swing, so 0 dB there is no clip point
+        if (index($line, 'DSF out:') != -1 && index($line, $clientID) != -1) {
+            my ($limited) = $line =~ /(\d+) samples limited/;
+            my ($after)   = $line =~ /(\d+) held after the interpolator/;
+            $heldFor->{held} = $limited + ( $after // 0 ) if $heldFor && defined $limited;
+            $heldFor = undef;
+            next;
         }
         if (index($line, 'peak') != -1 && index($line, $clientID) != -1) {
             my @endvalues = split(' ', $line);
+            $heldFor = undef;
             if ($endvalues[3] != 0) {
                 @startvalues = split(' ', $startline);
                 my %reportrow = (
@@ -77,15 +95,18 @@ sub logsummaryQuery {
                     playerid => $startvalues[2],
                     inputrate => $startvalues[3],
                     outputrate    => $startvalues[6],
+                    outtype      => $startvalues[7],    # (SqueezeDSP fork) the engine's --formatout: DSF, WAV, ...
                     preamp     => $startvalues[10],    
                     internalgain => $startvalues[14],   # <-- 2026/03/27
     				peakdBfs     => $endvalues[13],
     				inputpeak    => $endvalues[17],     # <-- 2026/03/27
                 );
+                $reportrow{held} = $heldNext if defined $heldNext;
                 push @reportlines, \%reportrow;
+                $heldFor = \%reportrow;
                 $trackcount++;
             }
-        } 
+        }
     }
     close(FILE);
     
@@ -107,6 +128,9 @@ sub logsummaryQuery {
         $request->addResult("internalgain_$trackpos", $reportrow->{internalgain});  # <-- 2026/03/27
 		$request->addResult("peakdBfs_$trackpos",     $reportrow->{peakdBfs});
 		$request->addResult("inputpeak_$trackpos",    $reportrow->{inputpeak}); # <-- 2026/03/27
+        # (SqueezeDSP fork) the output's type, and a DSF track's samples held at the limit (its DSF out line)
+        $request->addResult("outtype_$trackpos", $reportrow->{outtype});
+        $request->addResult("held_$trackpos", $reportrow->{held}) if defined $reportrow->{held};
         $trackpos++;
     }
 
@@ -182,13 +206,26 @@ sub saveallCommand {
         return $request->setStatusBadParams("Invalid JSON");
     }
     
+    # the player's state before this save (read from its settings file, not yet replaced)
+    my $was = $client ? Plugins::SqueezeDSP::Configuration::clientState($client) : undef;
+
     my $myJSONFile = Plugins::SqueezeDSP::Utils::getPrefFile($client);
     Plugins::SqueezeDSP::Utils::debug("Saving settings to: $myJSONFile");
     Plugins::SqueezeDSP::Utils::debug("JSON length: " . length($json));
     Plugins::SqueezeDSP::Utils::SaveJSONFile($data, $myJSONFile);
 
+    # DSP on/off, output or upsample may have changed: rules and format order follow
+    # before the seek below re-opens the stream, so it already uses the new rule
+    Plugins::SqueezeDSP::Configuration::applyClientState($client) if $client;
+
+    # DSP off before and after: SqueezeDSP is in none of this player's path (no rules), so a setting saved for it
+    # changes nothing it plays and its track is not re-opened (ledger `saveallCommand` RE-OPENS A DSP-OFF PLAYER'S TRACK)
+    my $off = $client && $was eq Plugins::SqueezeDSP::Configuration::STATE_OFF
+        && Plugins::SqueezeDSP::Configuration::clientState($client) eq Plugins::SqueezeDSP::Configuration::STATE_OFF;
+    Plugins::SqueezeDSP::Utils::debug("DSP off before and after the save: the track is not re-opened") if $off;
+
     # Force DSP reload by seeking (if player available) - DO THIS BEFORE setStatusDone
-    if ($client) {
+    if ($client && !$off) {
         my $controller = $client->controller();
         if ($controller) {
             my $song = $controller->playingSong();
@@ -221,27 +258,40 @@ sub saveallCommand {
                     if ($is_allowed_protocol && (!$extension || !grep { $_ eq $extension } @excluded_extensions)) {
                         # Get player state using controller methods
                         my $was_playing = $client->isPlaying();
+                        my $paused = $controller->isPaused();
                         my $current_position = $controller->playingSongElapsed();
                         my $track_duration = $controller->playingSongDuration();
-                        
+
                         # Validate seek conditions
-                        if ($was_playing && defined $current_position && defined $track_duration && $track_duration > 0) {
-                            # Calculate new position (0.5s forward)
-                            my $seek_amount = 0.5;
-                            my $new_position = $current_position + $seek_amount;
-                            
-                            # Only seek if we're not at/near end of track
-                            if ($new_position < $track_duration - 0.1) {
-                                if ($was_playing) {
-                                    $client->execute(['time', $new_position]);
-                                } else {
-                                    $client->execute(['pause', 0]);
-                                    $client->execute(['time', $new_position]);
-                                    $client->execute(['pause', 1]);
-                                }
-                                Plugins::SqueezeDSP::Utils::debug("DSP reload triggered: " . ($was_playing ? "Playing" : "Paused") . " track advanced to $new_position");
+                        if (($was_playing || $paused) && defined $current_position && defined $track_duration && $track_duration > 0) {
+                            # The song caches how it can seek, worked out from the rule it
+                            # matched (Song.pm:822; status polls fill it). The rules may just
+                            # have changed, so let the seek work it out again.
+                            $song->_canSeek(undef) if $song->can('_canSeek');
+
+                            if (!$song->canSeek()) {
+                                # Under the new rules LMS cannot start this track part way in, and a
+                                # seek it cannot do re-opens the track from 0:00 (_JumpToTime does not
+                                # ask, StreamingController.pm:1092-1142): the change waits for the next track
+                                Plugins::SqueezeDSP::Utils::debug("DSP reload skipped: the track cannot seek under the new rules, the change applies from the next track");
+                            } elsif ($paused) {
+                                # LMS's own paused seek (_JumpPaused, StreamingController.pm:1051-1090):
+                                # the stream closes now, and resuming re-opens it at this point through
+                                # the new rules, so the position is kept and the player stays paused
+                                $client->execute(['time', $current_position]);
+                                Plugins::SqueezeDSP::Utils::debug("DSP reload triggered: Paused, the track re-opens at $current_position on resume");
                             } else {
-                                Plugins::SqueezeDSP::Utils::debug("Skipping seek near end of track (position: $current_position, duration: $track_duration sec)");
+                                # Calculate new position (0.5s forward)
+                                my $seek_amount = 0.5;
+                                my $new_position = $current_position + $seek_amount;
+
+                                # Only seek if we're not at/near end of track
+                                if ($new_position < $track_duration - 0.1) {
+                                    $client->execute(['time', $new_position]);
+                                    Plugins::SqueezeDSP::Utils::debug("DSP reload triggered: Playing track advanced to $new_position");
+                                } else {
+                                    Plugins::SqueezeDSP::Utils::debug("Skipping seek near end of track (position: $current_position, duration: $track_duration sec)");
+                                }
                             }
                         }
                     } else {
@@ -357,7 +407,50 @@ sub readClientSettings {
     Plugins::SqueezeDSP::Utils::debug("query: readClientSettings");
     my $myJSONFile = Plugins::SqueezeDSP::Utils::getPrefFile($client);
     Plugins::SqueezeDSP::Utils::debug("Reading preset file: $myJSONFile");
-    
+
+    # what the page may offer this player: the DSP at all (no DSP below 24-bit FLAC) and
+    # PCM, which is WAV with its header and needs a player that reads one
+    $request->addResult('dsp_ok', Plugins::SqueezeDSP::Configuration::playerTakes($client, 'dsp'));
+    $request->addResult('wav_ok', Plugins::SqueezeDSP::Configuration::playerTakes($client, 'wav'));
+    # and Upsample: whether it can run for this player (the stream-start hook, a known max; the engine
+    # resamples, so no ffmpeg or soxr since 0.1.72.37), why not, and its two targets (44.1k family,
+    # 48k family) for its output and max rate as stored
+    my $prefs = Plugins::SqueezeDSP::Configuration::clientPrefs($client);
+    my $out = Plugins::SqueezeDSP::Configuration::outputFormat( $client, $prefs );
+    # and the output itself when it is a reduced stream (MP3, OPS, OGG: Configuration::reducedOutput), with the
+    # Bitrate Limiting an MP3 is encoded at (0: an app's MP3 at 320 kbps); a reduced stream is never upsampled
+    my $reduced = Plugins::SqueezeDSP::Configuration::isReduced($out);
+    $request->addResult('out_reduced', $reduced ? $out : '');
+    $request->addResult('out_kbps', $reduced ? Plugins::SqueezeDSP::Configuration::mp3Limit( $client, $out ) : 0);
+    my %upOpts = Plugins::SqueezeDSP::Upsample::options($prefs);
+    my ( $upOk, $upWhy, @upTargets ) = $reduced ? ( 0, 'reduced' ) : Plugins::SqueezeDSP::Upsample::available( $client,
+        Plugins::SqueezeDSP::Upsample::cap( $out, $upOpts{max} ) );
+    $request->addResult('up_ok', $upOk ? 1 : 0);
+    $request->addResult('up_why', $upWhy // '');
+    $request->addResult('up_targets', join( ',', @upTargets ));
+    # and the fixed target, the player's top rate (Upsample::top), for the page's Target rate choice
+    $request->addResult('up_fixed', @upTargets ? Plugins::SqueezeDSP::Upsample::top(@upTargets) : '');
+    # and the player's top rate with no max rate chosen, with FLAC out and with WAV out (the same when
+    # it takes no WAV), so the page offers the max rates up to it and names the targets as the output
+    # or the max rate changes, before the server is asked again
+    my @limits = map {
+        my ( undef, undef, @t ) = Plugins::SqueezeDSP::Upsample::available( $client, Plugins::SqueezeDSP::Upsample::cap($_) );
+        @t ? Plugins::SqueezeDSP::Upsample::top(@t) : '';
+    } ( 'FLAC', Plugins::SqueezeDSP::Configuration::playerTakes( $client, 'wav' ) ? 'WAV' : 'FLAC' );
+    $request->addResult('up_limits', join( ',', @limits ));
+    # and native DSD out (Configuration::dsdOutTakes): a player that lists dsf itself, its output not a reduced stream
+    $request->addResult('dsd_out_ok', Plugins::SqueezeDSP::Configuration::dsdOutTakes( $client, $out ));
+    # and the Sample Rate Converter to DSD (Configuration::dsdSpec): DSD out and the stream-start hook (WavLength); no
+    # soxr (the engine upsamples, 0.1.72.33) and no max rate (the DSP runs at the converter's own rate)
+    $request->addResult('up_dsd_ok', ( Plugins::SqueezeDSP::Configuration::dsdOutTakes( $client, $out )
+        && $Plugins::SqueezeDSP::Upsample::INSTALLED ) ? 1 : 0);
+    # and LMS's "Prefer native format" (prioritizeNative), which SqueezeDSP needs off: on, both pages say so in red
+    # with a button that turns it off through LMS's own `pref` command; the plugin never changes it by itself (ledger
+    # THE PLUGIN DOES NOT SET prioritizeNative)
+    $request->addResult('prefer_native', Slim::Utils::Prefs::preferences('server')->get('prioritizeNative') ? 1 : 0);
+    # the engine's debug log (every player's; squeezedsp.debuglog switches it), so both pages show its switch
+    $request->addResult('debug_log', Plugins::SqueezeDSP::Binary::debugOn());
+
     if (open(my $fh, '<', $myJSONFile)) {
         local $/;
         my $jsonContent = <$fh>;
@@ -372,7 +465,7 @@ sub readClientSettings {
         $request->addResult('json', '{}');
         $request->addResult('clientName', $client->name);
        	$request->addResult('revision', $Plugins::SqueezeDSP::Plugin::revision);
-    	$request->addResult('fresh_player', 1);  # add this
+        $request->addResult('fresh_player', 1);
         $request->setStatusDone();
     }
 }
@@ -388,7 +481,10 @@ sub readPresetSettings {
     Plugins::SqueezeDSP::Utils::debug("query: readPresetSettings");
     my $myJSONFile = Plugins::SqueezeDSP::Utils::getPrefFile($client);
     Plugins::SqueezeDSP::Utils::debug("Copying preset: $presetFileName to $myJSONFile");
-    
+    # "Exact track length" belongs to the player (what it needs to move on at a track's end), not to the sound: a preset
+    # leaves it as it was
+    my $exactWas = eval { Plugins::SqueezeDSP::Configuration::clientPrefs($client)->{ExactLength} };
+
     unless (copy($presetFileName, $myJSONFile)) {
         my $error = "Copy failed: $presetFileName → $myJSONFile: $!";
         Plugins::SqueezeDSP::Utils::debug("ERROR: $error");
@@ -411,13 +507,18 @@ sub readPresetSettings {
         $settings->{ClientName} = $client->name;
         $settings->{Client}->{Name} = $client->name;
         $settings->{Client}->{ID} = $client->id;
+        if ( defined $exactWas ) { $settings->{Client}->{ExactLength} = $exactWas }
+        else                     { delete $settings->{Client}->{ExactLength} }
         $settings->{PresetName} = $presetName;
         # Write the updated settings back to the file
         if (open(my $fh_out, '>', $myJSONFile)) {
             my $updatedJsonContent = encode_json($settings);
             print $fh_out $updatedJsonContent;
             close $fh_out;
-            
+
+            # a preset carries Bypass (and output, upsample): rules and format order follow
+            Plugins::SqueezeDSP::Configuration::applyClientState($client);
+
             $request->addResult('json', $updatedJsonContent);
             $request->addResult('clientName', $client->name);
             $request->addResult('revision', $Plugins::SqueezeDSP::Plugin::revision);
@@ -454,14 +555,6 @@ sub getFiltersListNoNone {
     return %impulses;
 }
 
-sub getFiltersList {
-    my ($client, $folder, $nopath) = @_;
-    my %impulses = ( '-' => $client->string('PLUGIN_SQUEEZEDSP_FILTERNONE') );
-    my %more = getFiltersListNoNone($client, $folder, $nopath);
-    @impulses{keys %more} = values %more;
-    return %impulses;
-}
-
 sub getPresetsListNoNone {
     my ($client, $nopath) = @_;
     my %presets = ();
@@ -479,14 +572,6 @@ sub getPresetsListNoNone {
         }
         closedir(DIR);
     }
-    return %presets;
-}
-
-sub getPresetsList {
-    my ($client, $nopath) = @_;
-    my %presets = ( '-' => $client->string('PLUGIN_SQUEEZEDSP_SAVEPRESETAS') );
-    my %more = getPresetsListNoNone($client, $nopath);
-    @presets{keys %more} = values %more;
     return %presets;
 }
 

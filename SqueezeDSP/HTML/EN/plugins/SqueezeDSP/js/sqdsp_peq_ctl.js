@@ -302,17 +302,8 @@ function AddPEQBand() {
         SlopeType: slopeType
     });
     
-    reStyleElement('btn_Apply', 'button-blue', 'button-amber');
+    LocalChanged('Filters');
     rebuildPEQUI('peqContainer');
-}
-
-function DelPEQBand() {
-    const client = SqueezeDSPData.Client;
-    if (client.Filters && client.Filters.length > 0) {
-        client.Filters.pop();
-        rebuildPEQUI('peqContainer');
-    }
-    reStyleElement('btn_Apply', 'button-blue', 'button-amber');
 }
 
 function deleteFilterByIndex(index) {
@@ -322,7 +313,7 @@ function deleteFilterByIndex(index) {
         SqueezeDSPData.Client.Filters.splice(index, 1);
         rebuildPEQUI();
     }
-    reStyleElement('btn_Apply', 'button-blue', 'button-amber');
+    LocalChanged('Filters');
 }
 
 function rebuildPEQUI(containerId = 'peqContainer') {
@@ -363,19 +354,19 @@ function handleFilterTypeChange(radio, bandIndex) {
     const wasShelf = previousFilterType.includes('shelf');
     const isShelf = newFilterType.includes('shelf');
     
+    // SqueezeDSP fork (0.1.72.57): a band moved between peak and shelf converts its Q and its Slope exactly, at its gain
+    // (peqShelfQToSlope / peqShelfSlopeToQ, sqdsp_peq_lib.js); Fox's qToSlope / slopeToQ is a straight line between
+    // the two sliders' ranges, which changed the band's shape. A shelf holding a Q (a file's) keeps it.
     if (wasShelf != isShelf) {
         if (isShelf) {
             if (filter.SlopeType === 'Q') {
                 filter.SlopeType = 'slope';
-                filter.Slope = qToSlope(filter.Slope) || 0.05;
-            } else {
-                filter.SlopeType = 'Q';
-                filter.Slope = slopeToQ(filter.Slope) || 0.1;
+                filter.Slope = peqShelfQToSlope(filter.Slope, filter.Gain);
             }
         } else {
             if (filter.SlopeType === 'slope') {
                 filter.SlopeType = 'Q';
-                filter.Slope = slopeToQ(filter.Slope) || 0.1;
+                filter.Slope = peqShelfSlopeToQ(filter.Slope, filter.Gain);
             } else {
                 filter.Slope = filter.Slope || 1.41;
             }
@@ -383,7 +374,7 @@ function handleFilterTypeChange(radio, bandIndex) {
     }
     SqueezeDSPData.Client.Filters[bandIndex] = filter;
     rebuildPEQUI();
-    reStyleElement('btn_Apply', 'button-blue', 'button-amber');
+    LocalChanged('Filters');
 }
 
 function valInputDecimal(myElement) {    
@@ -420,7 +411,6 @@ function NewFieldValue(FieldName, myEl) {
     const path = FieldName.split('.');
     let current = SqueezeDSPData.Client;
     const lastIndex = path.length - 1;
-    reStyleElement('btn_Apply', 'button-blue', 'button-amber');
     // Special handling for Filters array - they have numeric indices
     if (path[0] === 'Filters' && path.length >= 2) {
         const filterIndex = parseInt(path[1]);
@@ -434,6 +424,7 @@ function NewFieldValue(FieldName, myEl) {
         if (property) {
             current.Filters[filterIndex][property] = convertValue(property, val);
         }
+        LocalChanged(FieldName);   // a band's value: waits for PEQ's Save
         return; // Exit early since we handled the Filters case
     }
     
@@ -445,21 +436,9 @@ function NewFieldValue(FieldName, myEl) {
     }
     // Set the final property value with type conversion
     current[path[lastIndex]] = convertValue(path[lastIndex], val);
-}
-
-function GetCurrentPlayerSettings() {
-    var myplayerconfigfile = myPlayer.value + '.settings.json';
-    myplayerconfigfile = myplayerconfigfile.replaceAll(":", "_"); 
-    SqueezeDSPSelectValue('Preset', myplayerconfigfile, LocalUpdateSettings);
-}
-
-function Initialise() {
-    SqueezeDSPGetList(LocalBuildLists);
-    SqueezeDSPGetSettings(LocalUpdateSettings);
-}
-
-function control_check() {
-    DisplayAlert('connecting to', 'control lib');
+    // SqueezeDSP fork (2026-11-25): a slider's or a number box's value waits for its tab's Save; any other change is
+    // saved at once (sqdsp_data.js LocalChanged), as on the SqueezeDSP page
+    LocalChanged(FieldName);
 }
 
 function convertValue(key, value) {
@@ -504,9 +483,4 @@ function log2LinearMapper(value) {
     const sliderPosition = minLinear + (logValue * (maxLinear - minLinear));
     
     return sliderPosition;
-}
-
-function positionFreqSlider(elementname, value) {
-    var myObj = document.getElementById(elementname);
-    myObj.value = log2LinearMapper(value);
 }

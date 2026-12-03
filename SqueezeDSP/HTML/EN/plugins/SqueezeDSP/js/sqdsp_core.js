@@ -64,16 +64,19 @@ function LocalUpdateSettings() {
     LocalDisplayVals();    
     
     myRadio = LocalSetupToggle('DSP', SqueezeDSPData.Client.Bypass, true);
-    ToggleControl(myRadio, 'DSP_container', true);
-                
+    LocalSetupToggle('ExactLength', String(SqueezeDSPData.Client.ExactLength) === '1' ? 1 : 0);
+    LocalSetupAll();
+
     myRadio = LocalSetupToggle('Loudness', replaceNull(SqueezeDSPData.Client.Loudness.enabled,0));
     ToggleControl(myRadio, 'control_Loudness', false); 
 	myRadio = LocalSetupToggle('ReplayGain', replaceNull(SqueezeDSPData.Client.ReplayGain && SqueezeDSPData.Client.ReplayGain.enabled, 0));
     updateReplayGainToggle();
     
-    reStyleElement('btn_Apply', 'button-amber', 'button-blue');
     ListenForSlide();
 	GetLogSummary();
+    // the engine's debug log (every player's), as the server holds it
+    const debugBox = document.getElementById('DebugLog');
+    if (debugBox && SqueezeDSPPlayer) debugBox.checked = !!SqueezeDSPPlayer.debugLog;
 }
 
 function LocalDisplayVals() {
@@ -135,6 +138,328 @@ function LocalSetupToggle(myControl, newValue, InvertToggle = false) {
         else myCheck.checked = false;
     }
     return myCheck;
+}
+
+// Output format: FLAC 24-bit (the default), or PCM as 24-bit WAV with its header, which only
+// a player that reads the header can take (a squeezelite started with -W). A player that
+// cannot take 24-bit FLAC gets no DSP at all. readclientSettings reports both (dsp_ok,
+// wav_ok); the server applies the same rule whatever the page sends.
+function LocalSetupOutput() {
+    const can = (typeof SqueezeDSPPlayer === 'object' && SqueezeDSPPlayer) ? SqueezeDSPPlayer : { dspOk: true, wavOk: false };
+    const outVal = replaceNull(SqueezeDSPData.Client.OutputFormat, 'FLAC');
+    const flac = document.querySelector('#output-selector input[value="FLAC"]');
+    const pcm  = document.querySelector('#output-selector input[value="PCM"]');
+    const note = document.getElementById('note_OutputFormat');
+    const dsp  = document.getElementById('DSP');
+
+    if (pcm) {
+        pcm.disabled = !can.wavOk;
+        pcm.checked = (outVal === 'PCM');
+    }
+    if (flac) flac.checked = (outVal !== 'PCM');
+    if (dsp) dsp.disabled = !can.dspOk;
+
+    let msg = '';
+    const toDsd = typeof srcMode === 'function' && srcMode() === 'dsd';
+    const orow = document.getElementById('control_OutputFormat');
+    if (orow) orow.classList.toggle('sqdsp-overridden', toDsd);
+    if (!can.dspOk) msg = document.getElementById('NoDSPBelowFLAC_Help').value;
+    else if (toDsd) msg = '';
+    else if (can.outReduced) {
+        // a reduced stream overrides the output chosen here while it is due (Bitrate Limiting, or the app's own list)
+        const names = { MP3: 'MP3 (320 kbps)', OPS: 'Opus (256 kbps)', OGG: 'Ogg Vorbis (quality 10)' };
+        const limit = can.outReduced === 'MP3' && can.outKbps;
+        const el = document.getElementById(limit ? 'ReducedLimit_Help' : 'ReducedApp_Help');
+        msg = el ? el.value.replace('%s', limit ? can.outKbps : (names[can.outReduced] || can.outReduced)) : '';
+    }
+    else if (!can.wavOk) msg = document.getElementById('PCMNeedsHeader_Help').value;
+    if (note) {
+        note.textContent = msg;
+        note.style.display = msg ? '' : 'none';
+    }
+}
+
+// The Sample Rate Converter (Upsample.pm, Configuration::dsdSpec; Simon 2026-11-03: "Call upsample Sample Rate Converter
+// and we choose either DSD or PCM here"): the player's Upsample 'off', 'on' (PCM: every track to its PCM target, as
+// before) or 'dsd' (every PCM track to DSD at UpsampleDSDRate, a DSD file as UpsampleDSDSource says). readclientSettings says whether each can run: PCM (up_ok: the
+// stream-start hook, a known max; the engine resamples, since 0.1.72.37) and DSD (up_dsd_ok: the player lists dsf, and
+// the hook; the engine takes PCM tracks up itself, with the converter's own filters, since 0.1.72.33). One that cannot
+// shows as off, its button disabled with the reason on it, and the note says why when it is the one stored. PCM's rows
+// (target, max rate) show with PCM, the DSD rate and its filters with DSD. PCM's own filters are on the PCM tab (its
+// Resampler). The target rate is each track's own family (up_targets) or one fixed rate, the player's top (up_fixed); a
+// max rate caps both, up to the player's top rate for its output (up_limits: FLAC out, WAV out), named as the server
+// does (Upsample::targets).
+const UPSAMPLE_MAX_RATES = [768000, 384000, 192000, 96000];
+const DSD_RATE_NAMES = { 2822400: 'DSD64', 5644800: 'DSD128', 11289600: 'DSD256', 22579200: 'DSD512' };
+// The engine's filters (Upsample.pm @FILTERS; 0.1.72.44, Simon 2026-11-06: "choose the filters from a drop down ... the
+// name, lenght and phase"), in its order: [value, family, length, phase]. Kaiser's values as before, so a stored
+// choice carries over. Each length's phases linear to minimum, the linear-leaning intermediates (80% and 70% linear,
+// 2026-11-15) between.
+const FILTER_PHASES = ['lin', 'int80', 'int70', 'int', 'min'];
+const UPSAMPLE_FILTERS = (() => {
+    const out = [];
+    [['', 'Kaiser', ['short', 'long', 'xlong']], ['gauss-', 'Gaussian', ['short', 'medium', 'long']],
+     ['halfband-', 'Half-band', ['']], ['slow-', 'Slow roll-off', ['']]].forEach(([pre, fam, lens]) =>
+        lens.forEach(l => FILTER_PHASES.forEach(p => out.push([pre + (l ? l + '-' : '') + p, fam, l, p]))));
+    out.push(['nonring', 'Non-ringing', '', '']);
+    return out;
+})();
+const FILTER_LENGTH_NAMES = { short: 'Short', medium: 'Medium', long: 'Long', xlong: 'Extra-long' };
+const FILTER_PHASE_NAMES = { lin: 'Linear', int80: 'Intermediate 80%', int70: 'Intermediate 70%', int: 'Intermediate', min: 'Minimum' };
+// a filter dropdown's options, grouped by family, each named "Kaiser · Short · Linear"
+function fillFilters(sel) {
+    let group = null;
+    UPSAMPLE_FILTERS.forEach(([v, fam, l, p]) => {
+        if (!group || group.label !== fam) {
+            group = sel.appendChild(document.createElement('optgroup'));
+            group.label = fam;
+        }
+        const o = group.appendChild(document.createElement('option'));
+        o.value = v;
+        o.textContent = [fam, FILTER_LENGTH_NAMES[l], FILTER_PHASE_NAMES[p]].filter(Boolean).join(' · ');
+    });
+}
+function upsampleRates(limit, max) {
+    const ceil = (max && (!limit || max < limit)) ? max : limit;
+    if (!ceil) return null;
+    let f44 = 44100, f48 = 48000;
+    while (f44 * 2 <= ceil) f44 *= 2;
+    while (f48 * 2 <= ceil) f48 *= 2;
+    if (f48 > ceil) f48 = f44;
+    return { f44: f44, f48: f48, top: Math.max(f44, f48) };
+}
+function playerCan() {
+    return (typeof SqueezeDSPPlayer === 'object' && SqueezeDSPPlayer) ? SqueezeDSPPlayer
+        : { dspOk: true, wavOk: false, upOk: false, upWhy: '', upTargets: '', upFixed: '', upLimits: '',
+            dsdOutOk: false, upDsdOk: false, outReduced: '' };
+}
+// the converter's mode as stored ('off', 'on', 'dsd': Upsample::mode) and as the server runs it
+function srcWant() {
+    const v = String(replaceNull(SqueezeDSPData.Client.Upsample, 'off')).toLowerCase();
+    return v === 'on' || v === 'dsd' ? v : 'off';
+}
+function srcMode() {
+    const can = playerCan(), want = srcWant();
+    return (want === 'on' && can.upOk) ? 'on' : (want === 'dsd' && can.upDsdOk) ? 'dsd' : 'off';
+}
+// what the converter to DSD does with a DSD file (Upsample::dsdSource: any case, spaces and quotes trimmed), else upsample
+const DSD_SOURCES = ['upsample', 'source', 'untouched'];
+function dsdSource() {
+    const v = String(replaceNull(SqueezeDSPData.Client.UpsampleDSDSource, 'upsample')).replace(/^[ "]+|[ "]+$/g, '').toLowerCase();
+    return DSD_SOURCES.includes(v) ? v : 'upsample';
+}
+// why the converter to PCM cannot run (readclientSettings up_why), and why not to DSD
+function whyNoPcm(can) {
+    const ids = { nomax: 'UpsampleNoMax_Help', hook: 'UpsampleNoHook_Help', reduced: 'UpsampleNoReduced_Help' };
+    const el = ids[can.upWhy] ? document.getElementById(ids[can.upWhy]) : null;
+    return el ? el.value : '';
+}
+function whyNoDsd(can) {
+    if (!can.dsdOutOk) {
+        const el = document.getElementById(can.outReduced ? 'DSDOutNoReduced_Help' : 'DSDOutNoDsf_Help');
+        return el ? el.value : '';
+    }
+    return whyNoPcm(can);
+}
+function helpText(id) { const el = document.getElementById(id); return el ? el.value : ''; }
+function LocalSetupUpsample() {
+    const can = playerCan();
+    const c = SqueezeDSPData.Client;
+    const want = srcWant(), mode = srcMode();
+    const note = document.getElementById('note_Upsample');
+    document.querySelectorAll('#src-selector input[type="radio"]').forEach(el => {
+        const no = (el.value === 'on' && !can.upOk) ? whyNoPcm(can) : (el.value === 'dsd' && !can.upDsdOk) ? whyNoDsd(can) : '';
+        el.disabled = (el.value === 'on' && !can.upOk) || (el.value === 'dsd' && !can.upDsdOk);
+        el.checked = (el.value === mode);
+        const lab = el.closest('label');
+        if (lab) lab.title = no;
+    });
+    document.querySelectorAll('.sqdsp-src-pcm').forEach(r => { r.style.display = mode === 'on' ? '' : 'none'; });
+    document.querySelectorAll('.sqdsp-src-dsd').forEach(r => { r.style.display = mode === 'dsd' ? '' : 'none'; });
+
+    // the target the server writes: one it knows, else each track's own family
+    const targets = ['family', 'fixed'];
+    let target = String(replaceNull(c.UpsampleTarget, 'family')).toLowerCase();
+    if (!targets.includes(target)) target = 'family';
+    targets.forEach(t => {
+        const el = document.querySelector(`#upsample-target-selector input[value="${t}"]`);
+        if (el) el.checked = (t === target);
+    });
+
+    // the max rate the server writes: one it knows, at or below the player's top rate for its output;
+    // above it, or unknown, the player's own (0)
+    const limits = String(can.upLimits || '').split(',').map(Number);
+    const pcm = replaceNull(c.OutputFormat, 'FLAC') === 'PCM' && can.wavOk;
+    const limit = (pcm ? limits[1] : limits[0]) || 0;
+    let max = Number(replaceNull(c.UpsampleMax, 0));
+    if (!UPSAMPLE_MAX_RATES.includes(max) || (limit && max > limit)) max = 0;
+    document.querySelectorAll('#upsample-max-selector input[type="radio"]').forEach(el => {
+        const v = Number(el.value);
+        el.disabled = v > 0 && limit > 0 && v > limit;
+        el.checked = (v === max);
+    });
+
+    // the DSD rate (Upsample::options): one of the four, in digits alone, else DSD64
+    let dr = /^\d+$/.test(String(c.UpsampleDSDRate)) ? Number(c.UpsampleDSDRate) : 2822400;
+    if (!DSD_RATE_NAMES[dr]) dr = 2822400;
+    setChoice('dsd-rate-selector', dr, 2822400);
+    const src = dsdSource();
+    document.querySelectorAll('#dsd-source-selector input[type="radio"]').forEach(el => { el.checked = (el.value === src); });
+    // its filters (0.1.72.33, Upsample::filters), and PCM's (0.1.72.37, Upsample::pcmFilters): a dropdown each of the
+    // filter family (0.1.72.44), filled once; the stored one in any case, else the default (Kaiser short intermediate
+    // 80% for a CD-rate source, short linear for hi-res)
+    [['upsample-filter-cd-selector', 'UpsampleFilterCD', 'short-int80'], ['upsample-filter-hires-selector', 'UpsampleFilterHiRes', 'short-lin'],
+     ['upsample-pcm-filter-cd-selector', 'UpsamplePCMFilterCD', 'short-int80'], ['upsample-pcm-filter-hires-selector', 'UpsamplePCMFilterHiRes', 'short-lin']].forEach(([id, key, def]) => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        if (!sel.options.length) fillFilters(sel);
+        let v = String(replaceNull(c[key], def)).toLowerCase();
+        if (!UPSAMPLE_FILTERS.some(f => f[0] === v)) v = def;
+        sel.value = v;
+    });
+
+    let msg = '';
+    if (want === 'on' && mode !== 'on') {
+        msg = whyNoPcm(can);
+    } else if (want === 'dsd' && mode !== 'dsd') {
+        msg = whyNoDsd(can);
+    } else if (mode === 'on' && can.upTargets) {
+        // from the limit and max rate when the server sent the limits, else as the server last named them
+        const r = upsampleRates(limit, max);
+        const fixed = target === 'fixed' && (r || can.upFixed);
+        const el = document.getElementById(fixed ? 'UpsampleFixed_Help' : 'UpsampleTargets_Help');
+        const khz = x => (Number(x) / 1000) + ' kHz';
+        const rates = fixed ? khz(r ? r.top : can.upFixed)
+                            : (r ? [r.f44, r.f48] : can.upTargets.split(',')).map(khz).join(' / ');
+        msg = (el ? el.value + ' ' : '') + rates;
+    }
+    if (note) {
+        note.textContent = msg;
+        note.style.display = msg ? '' : 'none';
+    }
+}
+
+// DSD: how our engine decodes a DSF (ledger OUR OWN DSD DECODER), the player's DSDCutoff and DSDGain, shown as the engine
+// takes them (LyrionDSPSettings buildConfig): unset, unreadable or out of range, its default, 30 kHz and 0 dB
+function LocalSetupDSD() {
+    const c = SqueezeDSPData.Client;
+    const cs = c.DSDCutoff;   // (not replaceNull: None is 0, which it would take for none)
+    const cut = (cs === undefined || cs === null || cs === '') ? 30000 : Number(cs);
+    const gain = Number(replaceNull(c.DSDGain, 0));
+    setChoice('dsd-cutoff-selector', (cut === 0 || (cut > 20000 && cut <= 60000)) ? cut : 30000, 30000);
+    setChoice('dsd-gain-selector', (gain >= -24 && gain <= 12) ? gain : 0, 0);
+}
+
+// DSD Processing's Output (Configuration::dsdOut): with the converter off, a DSF goes out as PCM ('0', the default) or as
+// DSD at its own rate ('1'), for a player that can have it (dsd_out_ok: it lists dsf itself, its output is not a reduced
+// stream); with the converter on, the converter decides (the row shown overridden, still editable). A player that cannot
+// shows DSD to PCM whatever is stored, and says why. The encoder's modulator and DSP rate as the plugin and the engine take them: the
+// modulator standard unless clans or adaptive (spaces and quotes trimmed, any case), the DSP at DXD unless 176400.
+function LocalSetupDSDOut() {
+    const can = playerCan();
+    const c = SqueezeDSPData.Client;
+    const mode = srcMode();
+    const on = !!can.dsdOutOk && /^(?:1|on|true)$/i.test(String(c.DSDOut));
+    document.querySelectorAll('#dsd-output-selector input[type="radio"]').forEach(el => {
+        el.disabled = el.value === '1' && !can.dsdOutOk;
+        el.checked = el.value === (on ? '1' : '0');
+    });
+    const row = document.getElementById('control_DSDOut');
+    if (row) row.classList.toggle('sqdsp-overridden', mode !== 'off');
+    let mod = String(replaceNull(c.DSDOutMod, 'standard')).replace(/^[ "]+|[ "]+$/g, '').toLowerCase();
+    if (!['standard', 'clans', 'adaptive'].includes(mod)) mod = 'standard';
+    document.querySelectorAll('#dsdout-mod-selector input[type="radio"]').forEach(el => { el.checked = (el.value === mod); });
+    // the DSP rate: DXD unless 176400, or native (Configuration::dsdNative: any case, quotes and spaces trimmed)
+    const dsp = /^[ "]*native[ "]*$/i.test(String(c.DSDOutDSP)) ? 'native' : String(c.DSDOutDSP) === '176400' ? '176400' : '352800';
+    document.querySelectorAll('#dsdout-dsp-selector input[type="radio"]').forEach(el => { el.checked = (el.value === dsp); });
+    // the integrator, as the engine takes the player's DSDIntegrator (lin unless int, min or nonring): greyed, still
+    // editable, with its why, unless the DSP rate is native
+    let integ = String(replaceNull(c.DSDIntegrator, 'lin')).replace(/^[ "]+|[ "]+$/g, '').toLowerCase();
+    if (!['lin', 'int', 'min', 'nonring'].includes(integ)) integ = 'lin';
+    document.querySelectorAll('#dsd-integrator-selector input[type="radio"]').forEach(el => { el.checked = (el.value === integ); });
+    // the decoder and the DSP rate are a DSD file's alone: shown overridden, still editable, while the converter leaves it
+    // untouched (the modulator is the PCM tracks' too)
+    const leave = mode === 'dsd' && dsdSource() === 'untouched';
+    ['control_DSDCutoff', 'control_DSDGain', 'control_DSDOutDSP'].forEach(id => {
+        const r = document.getElementById(id);
+        if (r) r.classList.toggle('sqdsp-overridden', leave);
+    });
+    const irow = document.getElementById('control_DSDIntegrator');
+    if (irow) irow.classList.toggle('sqdsp-overridden', dsp !== 'native' || leave);
+    const inote = document.getElementById('note_DSDIntegrator');
+    if (inote) {
+        inote.textContent = dsp === 'native' ? '' : helpText('DSDNativeOnly_Help');
+        inote.style.display = dsp === 'native' ? 'none' : '';
+    }
+    // nothing restated (Simon 2026-11-05: "any over explanation needs to go"): only why DSD is not on offer
+    let msg = '';
+    if (mode === 'off' && !can.dsdOutOk) {
+        msg = helpText(can.outReduced ? 'DSDOutNoReduced_Help' : 'DSDOutNoDsf_Help');
+    }
+    const note = document.getElementById('note_DSDOut');
+    if (note) {
+        note.textContent = msg;
+        note.style.display = msg ? '' : 'none';
+    }
+}
+
+// Every setup that reads the player's settings and the converter's mode, which each tab's notes follow
+function LocalSetupAll() {
+    LocalSetupNative();
+    LocalSetupOutput();
+    LocalSetupUpsample();
+    LocalSetupDSD();
+    LocalSetupDSDOut();
+    LocalSetupDspOff();
+}
+
+// LMS's "Prefer native format" on (readclientSettings prefer_native): the red bar at the top, with its button
+// (sqdsp_data.js SqueezeDSPPreferNativeOff); hidden while it is off
+function LocalSetupNative() {
+    const bar = document.getElementById('sqdsp-native');
+    if (!bar) return;
+    const on = !!(typeof SqueezeDSPPlayer !== 'undefined' && SqueezeDSPPlayer && SqueezeDSPPlayer.preferNative);
+    bar.style.display = on ? '' : 'none';
+    const btn = document.getElementById('sqdsp-native-off');
+    if (btn) btn.disabled = false;
+}
+
+// DSP off: what it drives is dimmed (still editable), and each tab of it says so, as on the SqueezeDSP page; the presets
+// stay as they are (a preset can switch the DSP on)
+function LocalSetupDspOff() {
+    const on = String(SqueezeDSPData.Client.Bypass) === '0';
+    document.querySelectorAll('.sqdsp-pane[data-dsp]').forEach(p => p.classList.toggle('sqdsp-dimmed', !on));
+    document.querySelectorAll('.sqdsp-dspoff').forEach(n => { n.style.display = on ? 'none' : ''; });
+    const exact = document.getElementById('control_ExactLength');
+    if (exact) exact.classList.toggle('sqdsp-dimmed', !on);
+}
+
+// The tabs (Simon 2026-11-03, the SqueezeDSP page's, in its order): one pane shown, the last one picked remembered in
+// this browser. The PEQ graph redraws itself when its pane gets a size (index.html's ResizeObserver).
+const SQDSP_TABS = ['presets', 'dsp', 'src', 'pcm', 'dsd', 'peq', 'conv', 'xfeed'];
+function LocalShowTab(key) {
+    if (!SQDSP_TABS.includes(key)) key = 'presets';
+    SQDSP_TABS.forEach(t => {
+        const pane = document.getElementById('pane_' + t);
+        if (pane) pane.style.display = (t === key) ? '' : 'none';
+        const r = document.querySelector(`#sqdsp-tabs input[value="${t}"]`);
+        if (r) r.checked = (t === key);
+    });
+    try { localStorage.setItem('sqdsp-classic-tab', key); } catch (e) {}
+}
+function LocalInitTabs() {
+    let key = null;
+    try { key = localStorage.getItem('sqdsp-classic-tab'); } catch (e) { key = null; }
+    LocalShowTab(key || 'presets');
+}
+
+// check the button of a choice group whose value is the stored one, compared as numbers ('0.90' is 0.9);
+// none matching, the fallback's
+function setChoice(groupId, value, fallback) {
+    const inputs = document.querySelectorAll('#' + groupId + ' input[type="radio"]');
+    const same = (a, b) => Number(a) === Number(b) && String(a).trim() !== '' && String(b).trim() !== '';
+    const want = Array.prototype.some.call(inputs, i => same(i.value, value)) ? value : fallback;
+    inputs.forEach(i => { i.checked = same(i.value, want); });
 }
 
 function ToggleControl(myElement, myControltoToggle, InvertToggle = false) {
@@ -265,14 +590,13 @@ function LocalDisplayLogSummary(logData) {
 	if (enabled == undefined) enabled = 0;
     try {
         for (let i = 1; i <= tracklimit; i++) {
-            const peakdBfs = logData.result ? logData.result['peakdBfs_' + i] : undefined;
+            let peakdBfs = logData.result ? logData.result['peakdBfs_' + i] : undefined;
+            // (SqueezeDSP fork, 0.1.72.46) a DSF track's peak is against DSD's full swing: read against DSD's 0 dB (50%,
+            // where PCM full scale goes), clipped only where the engine held samples at its limit (below)
+            const dsd = !!(logData.result && /^dsf$/i.test(String(logData.result['outtype_' + i] || '')));
+            if (dsd && isFinite(Number(peakdBfs))) peakdBfs = (Number(peakdBfs) + 6.02).toFixed(4);
             let peakStyle = 'peak peak-unknown';
 
-            // Skip if peak is not a number
-			/*
-            if (typeof peakdBfs !== 'number') {
-                peakStyle = 'peak peak-unknown';
-			}*/
            if (enabled == 1) {
                 if (peakdBfs < -12) peakStyle = 'peak peak-toolow';
                 else if (peakdBfs < -8) peakStyle = 'peak peak-bitlow'; // fixed name
@@ -287,6 +611,11 @@ function LocalDisplayLogSummary(logData) {
                 else if (peakdBfs >= 0) peakStyle = 'peak peak-clipping';
 				else peakStyle = 'peak peak peak-unknown';
                 // No final else – unknown stays unknown*/
+            }
+            // (SqueezeDSP fork) a DSD track over its 0 dB is high, not clipped: the engine takes a PCM source 2 dB past it
+            if (dsd) {
+                if (Number(logData.result['held_' + i]) > 0) peakStyle = 'peak peak-clipping';
+                else if (peakStyle === 'peak peak-clipping') peakStyle = 'peak peak-high';
             }
 
             // Build tooltip with safe fallbacks
@@ -362,6 +691,7 @@ function highlightMatchingOption(selectElementId, targetFullPath) {
 
     if (!targetFullPath || targetFullPath === '-') {
         selectElement.selectedIndex = 0;
+        setSelectValue(selectElement, selectElement.value);   // redraws the skin's custom-select
         return;
     }
 
@@ -389,10 +719,11 @@ function highlightMatchingOption(selectElementId, targetFullPath) {
                 displayNode.textContent = value;
             }
         } else {
+            // SqueezeDSP fork (2026-11-25): shown, not changed: no change event, whose onchange (NewFieldValue) now SAVES a
+            // choice at once (sqdsp_data.js LocalChanged): a redraw, Reset and a preset's load each saved the FIR again
             for (let i = 0; i < element.options.length; i++) {
                 if (element.options[i].value === value) {
-                    element.selectedIndex = i;
-                    element.dispatchEvent(new Event('change', { bubbles: true }));
+                    setSelectValue(element, value);
                     break;
                 }
             }
@@ -469,42 +800,6 @@ function showBubble(myObj) {
 
 function hideBubble(myObj) {
     document.getElementById(myObj.id + 'Bubble').style.display = 'none';
-}
-
-function improveMobileSliders() {
-    const sliders = document.querySelectorAll('.range');
-    
-    sliders.forEach(slider => {
-        // Prevent accidental changes on mobile
-        slider.addEventListener('touchstart', function(e) {
-            this.setAttribute('data-touch-start', this.value);
-        });
-        
-        slider.addEventListener('touchend', function(e) {
-            const startValue = this.getAttribute('data-touch-start');
-            if (Math.abs(this.value - startValue) < 0.5) {
-                // Small change, might be accidental
-                console.log('Potential accidental touch on slider');
-            }
-        });
-    });
-}
-
-// Simplified mobile initialization
-function initializeTouchProtection() {
-    if ('ontouchstart' in window) {
-        console.log('Initializing touch protection for mobile');
-        
-        const ranges = document.querySelectorAll('.range');
-        ranges.forEach(range => {
-            range.addEventListener('touchstart', function(e) {
-                // Small delay to prevent accidental changes
-                setTimeout(() => {
-                    this.focus();
-                }, 100);
-            });
-        });
-    }
 }
 
 
@@ -635,3 +930,89 @@ function openPresetMenu(anchorEl) {
     // Expose for the HTML onclick
     window.openPresetMenu = openPresetMenu;
 })();
+
+
+/*---------------------------------------------------
+SqueezeDSP fork (0.1.72.57, Simon 2026-11-20): the processing speed, the choice of interface and the engine's debug log
+-----------------------------------------------------*/
+
+// one JSON-RPC request with a time limit (the new page's way); done(result or null)
+function SqueezeDSPRpc(player, cmd, done) {
+    const x = new XMLHttpRequest();
+    x.open('POST', '/jsonrpc.js', true);
+    x.setRequestHeader('Content-Type', 'application/json');
+    x.timeout = 8000;
+    x.onload = function () {
+        let r = null;
+        try { r = JSON.parse(x.responseText); } catch (e) { r = null; }
+        done(r && !r.error && r.result ? r.result : null);
+    };
+    x.onerror = x.ontimeout = function () { done(null); };
+    x.send(JSON.stringify({ id: 1, method: 'slim.request', params: [player || '', cmd] }));
+}
+
+// The processing speed (Simon: "would like to see processing speed on the old one"): the new page's headline figure,
+// read as it reads it (squeezedsp.status: the engine's own figure, a finished track's kept), the figure alone; one
+// request at a time, a 2 s gap after each, never a second one while one is out
+let _speedTimer = null;
+function LocalStartSpeed() {
+    if (_speedTimer !== null) return;
+    _speedTimer = 0;
+    const turn = function () {
+        SqueezeDSPRpc(getCurrentPlayer(), ['squeezedsp.status'], function (r) {
+            LocalShowSpeed(r ? r.status : null);
+            _speedTimer = setTimeout(turn, 2000);
+        });
+    };
+    turn();
+}
+function LocalShowSpeed(st) {
+    const el = document.getElementById('sqdsp-speed');
+    if (!el) return;
+    const p = (st && st.pipeline) || {};
+    const real = !!(st && (p.running || p.finished)) && p.realtime !== undefined && p.realtime !== null;
+    if (real) {
+        const n = Number(p.realtime) || 0;
+        el.textContent = (helpText('Realtime_Desc') || '%sx realtime').replace('%s', n >= 100 ? String(Math.round(n)) : n.toFixed(1));
+        el.className = 'sqdsp-speed';
+    } else if (st && p.running) {
+        el.textContent = helpText('Measuring_Desc') || 'Measuring...';
+        el.className = 'sqdsp-speed none';
+    } else {
+        el.textContent = '-';
+        el.className = 'sqdsp-speed none';
+    }
+}
+
+// The new interface instead of this page (the user's choice of one, kept on the server: squeezedsp.interface), then
+// the new page for this player. Changes not saved yet (waiting for a Save): asked first, as leaving the page asks.
+function SqueezeDSPSwitchInterface(to) {
+    if (sqdspWaiting() &&
+        !confirm('You have unsaved changes. Press OK to leave without them and Cancel to go back.')) return;
+    const btn = document.getElementById('btn_NewInterface');
+    if (btn) btn.disabled = true;
+    SqueezeDSPRpc('', ['squeezedsp.interface', 'set:' + to], function (r) {
+        if (!r) {
+            if (btn) btn.disabled = false;
+            DisplayAlert('Interface', 'Not changed', 2000);
+            return;
+        }
+        if (typeof handleUnsavedChanges === 'function') window.removeEventListener('beforeunload', handleUnsavedChanges);
+        const player = getCurrentPlayer();
+        window.location.replace('/squeezedsp' + (player ? '?player=' + encodeURIComponent(player) : ''));
+    });
+}
+
+// The engine's debug log, on or off for every player (squeezedsp.debuglog): saved at once, outside Apply
+function SqueezeDSPSetDebugLog(on) {
+    const box = document.getElementById('DebugLog');
+    SqueezeDSPRpc('', ['squeezedsp.debuglog', 'set:' + (on ? 1 : 0)], function (r) {
+        if (!r) {
+            if (box) box.checked = !on;
+            DisplayAlert('Debug log', 'Not saved', 2000);
+            return;
+        }
+        if (box) box.checked = Number(r.debug) === 1;
+        DisplayAlert('Debug log', 'Saved', 2000);
+    });
+}

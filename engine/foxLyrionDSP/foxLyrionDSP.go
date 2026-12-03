@@ -1,0 +1,222 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"runtime"
+
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Foxenfurter/foxAudioLib/foxAudioEncoder/gipsyDSDEncoder"
+	"github.com/Foxenfurter/foxAudioLib/foxBufferedStdinReader"
+	"github.com/Foxenfurter/foxAudioLib/foxConvolverPartition"
+	"github.com/Foxenfurter/foxAudioLib/gipsyUpsampler"
+	"github.com/Foxenfurter/foxLyrionDSP/LyrionDSPProcessAudio"
+	"github.com/Foxenfurter/foxLyrionDSP/LyrionDSPSettings"
+)
+
+// Main function
+//
+//	Initialize settings
+//	Initialize Audio  input and output Headers
+//	Initialise Process (Build DSP filters, delay etc)
+//	Process audio
+//	Cleanup
+func main() {
+	// (SqueezeDSP fork) --bench: this machine's figures for the loops the engine's speed rests on, then out (the plugin's
+	// /squeezedsp/bench runs it: plex's own figures with no ssh and no play test, Simon 2026-11-06)
+	if len(os.Args) == 2 && os.Args[1] == "--bench" {
+		bench(os.Stdout)
+		return
+	}
+	// Initialize settings, using LyrionDSPSettings - using a startup log to capture startup issues
+	fatalError := false
+	// Early messages are queued up as the log is not ready yet
+	ErrorMsg := "=== Program Initialisation Started ===\n"
+
+	start := time.Now()
+	useStdIn := false
+	if foxBufferedStdinReader.IsStdinPipe() {
+		useStdIn = true
+	}
+	myArgs, myAppSettings, myConfig, myLogger, err := LyrionDSPSettings.InitializeSettings()
+	// Ensure the logger is closed when main exits, even if there is an error
+	myLogger.Debug("Command Line Arguments: " + strings.Join(os.Args, " "))
+	defer func() {
+		if myLogger != nil {
+			myLogger.Close()
+		}
+	}()
+
+	if err != nil {
+		ErrorMsg += fmt.Sprintf("Error Initialising Settings: %v\n", err)
+		fatalError = true
+		os.Exit(1)
+
+	}
+
+	if myArgs.InPath != "" {
+		// Use the file, ignore stdin completely
+		useStdIn = false
+	} else {
+		useStdIn = foxBufferedStdinReader.IsStdinPipe()
+	}
+
+	if myArgs.InPath == "" && !useStdIn && !myArgs.Tail { // --tail opens an empty input of its own (tail.go)
+		ErrorMsg += fmt.Sprintf("Error: No input specified\n")
+		fatalError = true
+	}
+
+	if fatalError {
+		myLogger.FatalError(ErrorMsg)
+		myLogger.Close()
+		os.Exit(1)
+	}
+	end := time.Now()
+	elapsed := end.Sub(start).Seconds()
+	ErrorMsg += fmt.Sprintf("Settings Initialised in %.3f seconds\n", elapsed)
+
+	//====================================
+	// Try and catch early terminiation
+	sigChan := make(chan os.Signal, 1)
+
+	// Notify this channel for specific signals that indicate termination.
+	// SIGINT is usually triggered by Ctrl+C.
+	// SIGTERM is the standard termination signal sent by `kill` command.
+
+	signal.Notify(sigChan,
+		os.Interrupt,
+		syscall.SIGTERM,
+		syscall.SIGQUIT,
+		syscall.SIGHUP,
+	)
+
+	// Start a goroutine to listen for termination signals.
+	go func() {
+		sig := <-sigChan
+		myLogger.FatalError("Received termination signal: " + sig.String())
+
+		myLogger.FatalError("Signal detected, will exit when current operation finishes...")
+		// You might want to perform immediate cleanup here if necessary.
+		os.Exit(1)
+	}()
+
+	//====================================
+
+	myLogger.Info("=== LyrionDSP - Started: " + myConfig.Name + " Settings Initialised in: " + fmt.Sprintf("%.3f", elapsed) + " seconds ===")
+
+	// Check if SqueezeDSP is in bypass mode
+	myLogger.Debug("Bypass mode set to: " + fmt.Sprintf("%v", myConfig.Bypass))
+	InFormat := myArgs.InputFormat
+	if InFormat == "" {
+		InFormat = "WAV"
+	}
+	OutFormat := myArgs.OutputFormat
+	if OutFormat == "" {
+		OutFormat = "WAV"
+	}
+
+	// Initialize Audio Headers
+	// Initialize processor
+	myProcessor := &LyrionDSPProcessAudio.AudioProcessor{}
+	myProcessor.Config = myConfig
+	myProcessor.Logger = myLogger
+	myProcessor.AppSettings = myAppSettings
+	myProcessor.Args = myArgs
+	// fire gain retrieval alongside initialisation
+
+	if myConfig.ReplayGain.Enabled {
+		myProcessor.StartGainRetrieval()
+	}
+
+	err = myProcessor.Initialize()
+
+	if err != nil {
+		myLogger.FatalError("Error Initialising Audio Headers: " + err.Error())
+		os.Exit(1)
+	}
+	end = time.Now()
+	elapsed = end.Sub(start).Seconds()
+	myLogger.Info(fmt.Sprintf(" %v/%v %s => %v/%v %s , preamp: %v db, internal gain %.4f db,Initialised in %.3f seconds",
+		myProcessor.Decoder.BitDepth,
+		myProcessor.Decoder.SampleRate,
+		myProcessor.Decoder.Type,
+		//Endianess,
+		myProcessor.Encoder.BitDepth,
+		myProcessor.Encoder.SampleRate,
+		myProcessor.Encoder.Type,
+		myConfig.Preamp,
+		myProcessor.CombinedGain,
+		elapsed))
+	// (SqueezeDSP fork) whether the upsampler's and the FIR's loops run in AVX2 (an amd64 engine built with
+	// GOEXPERIMENT=simd, on a CPU with AVX2): the bits are the same either way, so only this line says which ran
+	myLogger.Info(fmt.Sprintf("AVX2 loops: upsampler %t, FIR %t", gipsyUpsampler.AVX2(), foxConvolverPartition.AVX2()))
+
+	initTime := end.Sub(start).Seconds()
+	// Process audio
+	if !myConfig.Bypass {
+		myProcessor.ProcessAudio()
+	} else {
+		myProcessor.ByPassProcess()
+	}
+	peakDBFS := LyrionDSPProcessAudio.PeakDBFS(myProcessor.Encoder.Peak)
+	end = time.Now()
+	elapsed = end.Sub(start).Seconds()
+	//11423050 samples, 241703.3034 ms (659.6813 init), 1.0717 * realtime, peak -8.6029 dBfs
+	expectedSeconds := float64(myProcessor.Encoder.NumSamples) / float64(myProcessor.Encoder.SampleRate)
+	relativeSpeed := expectedSeconds / elapsed
+	myProcessor.SaveDSPResiduals(expectedSeconds, elapsed)
+	rawPeakDBFS := LyrionDSPProcessAudio.PeakDBFS(myProcessor.Decoder.RawPeak)
+	myLogger.Debug(fmt.Sprintf("rawPeak %f Input Peak %f OutputPeak %f Diff %f", myProcessor.Decoder.RawPeak, rawPeakDBFS, peakDBFS, peakDBFS-rawPeakDBFS))
+
+	tailSamples := int64(0)
+	if !myConfig.Bypass && len(myProcessor.Convolvers) > 0 {
+		tailSamples = int64(len(myProcessor.Convolvers[0].Buffer))
+	}
+	mySamples := myProcessor.Encoder.NumSamples + tailSamples
+
+	myLogger.Info(fmt.Sprintf(
+		"%d samples, %.3f ms (%.3f init), %.4f * realtime, peak %.4f dBfs, input peak %.4f dBfs \n",
+		mySamples,     // n (samples)
+		elapsed*1000,  // Convert seconds to milliseconds (e.g., 103.810 ms)
+		initTime*1000, // Convert init time to milliseconds
+		relativeSpeed, // realtime/runtime (e.g., 1.255)
+		peakDBFS,      // dBfs peak value
+		rawPeakDBFS,   // Input peak value
+	))
+	if d := myProcessor.Encoder.DSDEncoder; d != nil {
+		myLogger.Info(fmt.Sprintf("DSF out: peak %.4f of full swing, %d samples limited, %d modulator resets, %d samples on the safe design, %d held after the interpolator",
+			d.Peak, d.Limited, d.Resets, d.InSafe, d.Overshoot))
+	}
+	// (SqueezeDSP fork) each stage's own time, ms of work a second of audio
+	if st := myProcessor.StageTimes(); st != "" {
+		myLogger.Info("stage time per second of audio: " + st)
+	}
+	// (0.1.72.46) the engine's speed while it played: the runs of its lead (none on Windows, or for a stream too short)
+	if rs := myProcessor.RunsSpeed(); rs != "" {
+		myLogger.Info("speed while playing: " + rs)
+	}
+	// Close the output file after all processing is done
+	err = myProcessor.Encoder.Close()
+	if err != nil {
+		myLogger.Error("Error closing Encoder: " + err.Error())
+		// You might want to handle this error more explicitly
+	}
+
+	myLogger.Close()
+}
+
+// bench: --bench's report, about ten seconds of one core: the machine, which loops run in AVX2, and each loop's time,
+// the old loop's beside the AVX2 one's where both run (the same bits either way).
+func bench(w io.Writer) {
+	fmt.Fprintf(w, "SqueezeDSP engine bench: %s %s/%s, %d CPUs, AVX2 loops: upsampler %t, FIR %t\n",
+		runtime.Version(), runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), gipsyUpsampler.AVX2(), foxConvolverPartition.AVX2())
+	const each = 900 * time.Millisecond
+	gipsyUpsampler.Bench(w, each)
+	foxConvolverPartition.Bench(w, each)
+	gipsyDSDEncoder.Bench(w, each)
+}

@@ -14,7 +14,6 @@ function initializeApp() {
     BuildFilterType("PEQ-filter-selector", "peak");
     
 	
-    //GetLogSummary();
     setInterval(GetLogSummary, 30 * 1000);
 }
 
@@ -43,48 +42,10 @@ function handleFileSelection(event) {
 }
 
 function handleUnsavedChanges(event) {
-    const applyButton = document.getElementById('btn_Apply');
-    if (applyButton?.classList.contains('button-amber')) {
+    // anything waiting for a Save (sqdsp_data.js)
+    if (typeof sqdspWaiting === 'function' && sqdspWaiting()) {
         event.preventDefault();
         event.returnValue = 'You have unsaved changes. Press Leave to exit and Cancel to go back.';
         return event.returnValue;
     }
 }
-
-function initSectionToggles() {
-    var pairs = [
-        { toggle: 'toggle_presets',  body: 'body_presets'  },
-        { toggle: 'toggle_signal',   body: 'body_signal'   },
-        { toggle: 'toggle_eq',       body: 'body_eq'       },
-        { toggle: 'toggle_external', body: 'body_external' }
-    ];
-    pairs.forEach(function(p) {
-        var cb   = document.getElementById(p.toggle);
-        var body = document.getElementById(p.body);
-        if (!cb || !body) return;
-
-        // Restore saved state
-        var saved = localStorage.getItem('sqdsp_' + p.toggle);
-        if (saved !== null) {
-            cb.checked = saved === 'true';
-            body.style.display = cb.checked ? '' : 'none';
-        }
-
-        cb.addEventListener('change', function() {
-            body.style.display = this.checked ? '' : 'none';
-            localStorage.setItem('sqdsp_' + p.toggle, this.checked);
-            if (p.toggle === 'toggle_eq' && this.checked) {
-                if (typeof updatePEQGraph === 'function') updatePEQGraph();
-            }
-        });
-    });
-}
-
-
-// DOM Ready Initialization - handled in main page
-/*document.observe('dom:loaded', function() {
-    updateTextConstants();
-    initializeApp();
-    $('filePicker').observe('change', handleFileSelection);
-    window.addEventListener('beforeunload', handleUnsavedChanges);
-});*/

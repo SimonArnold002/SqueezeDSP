@@ -48,8 +48,18 @@ print ( $myversion );
         <Output id="myPlayer"></Output>
     </span>
     <button class="sqdsp-click minibutton button-green text-button"
-        onclick="window.open('https://github.com/Foxenfurter/SqueezeDSP/wiki', '_blank');">?</button>
+        onclick="window.open('https://github.com/SimonArnold002/SqueezeDSP/wiki', '_blank');">?</button>
+    <!-- the new interface instead of this one, for good (Simon 2026-11-20: the user's choice of one; squeezedsp.interface) -->
+    <button class="sqdsp-click button button-blue" type="button" id="btn_NewInterface"
+        onclick="SqueezeDSPSwitchInterface('new');">[% "PLUGIN_SQUEEZEDSP_NEW_UI" | string %]</button>
 </span>
+</div>
+
+<!-- LMS's "Prefer native format" on: red, above everything, with a button that turns it off (LocalSetupNative) -->
+<div id="sqdsp-native" class="sqdsp-native" style="display: none;">
+    <span class="sqdsp-native-t">[% "PLUGIN_SQUEEZEDSP_PREFER_NATIVE" | string %]</span>
+    <button class="sqdsp-click button" type="button" id="sqdsp-native-off"
+            onclick="SqueezeDSPPreferNativeOff();">[% "PLUGIN_SQUEEZEDSP_PREFER_NATIVE_OFF" | string %]</button>
 </div>
 
 <!-- Hidden string constants for JS -->
@@ -68,6 +78,20 @@ print ( $myversion );
     <Input id="LowPass_Desc"    readonly value='[% "PLUGIN_SQUEEZEDSP_LOWPASS"        | string %]'>
     <Input id="LowShelf_Desc"   readonly value='[% "PLUGIN_SQUEEZEDSP_LOWSHELF"       | string %]'>
     <Input id="HighShelf_Desc"  readonly value='[% "PLUGIN_SQUEEZEDSP_HIGHSHELF"      | string %]'>
+    <Input id="PCMNeedsHeader_Help" readonly value='[% "PLUGIN_SQUEEZEDSP_PCM_NEEDS_HEADER" | string %]'>
+    <Input id="NoDSPBelowFLAC_Help" readonly value='[% "PLUGIN_SQUEEZEDSP_NO_DSP_BELOW_FLAC" | string %]'>
+    <Input id="ReducedLimit_Help"   readonly value='[% "PLUGIN_SQUEEZEDSP_REDUCED_LIMIT"   | string %]'>
+    <Input id="ReducedApp_Help"     readonly value='[% "PLUGIN_SQUEEZEDSP_REDUCED_APP"     | string %]'>
+    <Input id="UpsampleNoMax_Help"    readonly value='[% "PLUGIN_SQUEEZEDSP_UPSAMPLE_NO_MAX"    | string %]'>
+    <Input id="UpsampleNoHook_Help"   readonly value='[% "PLUGIN_SQUEEZEDSP_UPSAMPLE_NO_HOOK"   | string %]'>
+    <Input id="UpsampleNoReduced_Help" readonly value='[% "PLUGIN_SQUEEZEDSP_UPSAMPLE_NO_REDUCED" | string %]'>
+    <Input id="UpsampleTargets_Help"  readonly value='[% "PLUGIN_SQUEEZEDSP_UPSAMPLE_TARGETS"   | string %]'>
+    <Input id="UpsampleFixed_Help"    readonly value='[% "PLUGIN_SQUEEZEDSP_UPSAMPLE_FIXED"     | string %]'>
+    <Input id="DSDOutNoDsf_Help"      readonly value='[% "PLUGIN_SQUEEZEDSP_DSD_OUT_NO_DSF"     | string %]'>
+    <Input id="DSDOutNoReduced_Help"  readonly value='[% "PLUGIN_SQUEEZEDSP_DSD_OUT_NO_REDUCED" | string %]'>
+    <Input id="DSDNativeOnly_Help"    readonly value='[% "PLUGIN_SQUEEZEDSP_DSD_NATIVE_ONLY"      | string %]'>
+    <Input id="Realtime_Desc"         readonly value='[% "PLUGIN_SQUEEZEDSP_LIVE_REALTIME"        | string %]'>
+    <Input id="Measuring_Desc"        readonly value='[% "PLUGIN_SQUEEZEDSP_LIVE_MEASURING"       | string %]'>
 </DIV>
 
 <!-- ============================================================
@@ -86,42 +110,172 @@ print ( $myversion );
                 <div class="checkbox-group">
                     <input class="Check" type="checkbox"
                            name="val_Bypass" id="DSP" value="1"
-                           onclick="SwitchCheckbox(this, true); NewFieldValue('Bypass', this, false); ToggleControl(this, 'DSP_container', true);">
+                           onclick="SwitchCheckbox(this, true); NewFieldValue('Bypass', this, false); LocalSetupDspOff();">
                     <label for="DSP" class="Toggle">Toggle</label>
                 </div>
                 <button class="sqdsp-click button button-red" type="button"
                         id="btn_ClearAll" value="Reset" style="margin-left: auto;"
-                        onclick="LocalClearSettings(); outputlist('');">Reset</button>
+                        onclick="LocalResetSettings(); outputlist('');">Reset</button>
             </div>
         </TD>
-        <TD class="rowSuffix">
-            <button class="sqdsp-click button button-blue" type="button"
-                    id="btn_Apply" value="Apply"
-                    onclick="SqueezeDSPSaveAll(); DisplayAlert('All Settings', 'Applied', 2000);">Apply</button>
-        </TD>
+        <TD class="rowSuffix"></TD>
     </TR>
-</TABLE>
-
-<DIV id="DSP_container">
-
-<!-- ============================================================
-     SECTION: PRESETS & FILES
-     Header row uses row-header class; body table uses section-body-table
-     to remove top border radius so header and body butt together.
-     ============================================================ -->
-<TABLE class="table-container">
-    <TR class="row-header" id="hdr_presets">
+    <!-- Exact track length: the player's own (Simon 2026-11-15), dimmed while the DSP is off (LocalSetupDspOff) -->
+    <TR id="control_ExactLength" class="row-header">
         <TD class="rowTitle">
-            <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_PRESETSFILES" | string %]</span>
+            <div class="tooltip">
+                <label class="infoTitle">[% "PLUGIN_SQUEEZEDSP_EXACTLENGTH" | string %]</label>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_EXACTLENGTH_HELP" | string %]</span>
+            </div>
         </TD>
         <TD class="rowBody">
             <div class="checkbox-row">
                 <div class="checkbox-group">
-                    <input class="Check" type="checkbox" id="toggle_presets" checked>
-                    <label class="Toggle toggle-section" for="toggle_presets">Toggle</label>
+                    <input class="Check" type="checkbox"
+                           name="val_ExactLength" id="ExactLength" value="0"
+                           onclick="SwitchCheckbox(this); NewFieldValue('ExactLength', this, false);">
+                    <label for="ExactLength" class="Toggle">Toggle</label>
                 </div>
             </div>
         </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <!-- Save beside what it saves (Simon 2026-11-25: "change the classic it needs to follow suit"): no Apply here; a save
+         that failed says so beside Reset, its Save taking everything the page shows (sqdsp_data.js) -->
+    <TR id="control_SaveTop" class="sqdsp-saverow" data-area="top" style="display: none;">
+        <TD class="rowBody sqdsp-savecell" colspan="3">
+            <span class="sqdsp-unsaved">[% "PLUGIN_SQUEEZEDSP_LIVE_UNSAVED" | string %]</span>
+            <button class="sqdsp-click button sqdsp-save" type="button" disabled
+                    onclick="SqueezeDSPSaveAll();">[% "PLUGIN_SQUEEZEDSP_LIVE_APPLY" | string %]</button>
+        </TD>
+    </TR>
+</TABLE>
+
+<!-- ============================================================
+     CLIPPING: the engine's peak for each of the last tracks (GetLogSummary), and Clear Log (Simon 2026-11-03: "also want
+     the clipping indicator in signal path"; on the SqueezeDSP page it is the signal path's last row)
+     ============================================================ -->
+<TABLE class="table-container">
+    <!-- the processing speed (Simon 2026-11-20: "would like to see processing speed on the old one"): the new page's figure,
+         from squeezedsp.status, the figure alone (LocalStartSpeed) -->
+    <TR class="row-header" id="hdr_speed">
+        <TD class="rowTitle">
+            <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_LIVE_SPEED" | string %]</span>
+        </TD>
+        <TD class="rowBody">
+            <span id="sqdsp-speed" class="sqdsp-speed">-</span>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+</TABLE>
+<TABLE class="table-container">
+    <TR class="row-header" id="hdr_clipping">
+        <TD class="rowTitle">
+            <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_LIVE_CLIPPING" | string %]</span>
+        </TD>
+        <TD class="rowBody">
+            <div class="checkbox-row">
+                <span id="logSummary"></span>
+            </div>
+        </TD>
+        <TD class="rowSuffix">
+            <button class="sqdsp-click button button-amber" type="button"
+                    name="btn_ClearLog" value="Clear Log"
+                    onclick="SqueezeDSPClearLog(function(success, msg) {
+                        if (success) { DisplayAlert('Clear', 'Log Cleared', 2000); GetLogSummary(); }
+                        else { DisplayAlert('Clear', 'Error: ' + msg, 2000); }
+                    })">Clear Log</button>
+        </TD>
+    </TR>
+    <!-- the engine's debug log, every player's (Simon 2026-11-20: a switch here, not a hand edit of the engine's config):
+         saved at once (squeezedsp.debuglog) -->
+    <TR id="control_DebugLog" class="row-header">
+        <TD class="rowTitle">
+            <div class="tooltip">
+                <label class="infoTitle">[% "PLUGIN_SQUEEZEDSP_DEBUG_LOG" | string %]</label>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_DEBUG_LOG_HELP" | string %]</span>
+            </div>
+        </TD>
+        <TD class="rowBody">
+            <div class="checkbox-row">
+                <div class="checkbox-group">
+                    <input class="Check" type="checkbox" id="DebugLog" value="0"
+                           onclick="SqueezeDSPSetDebugLog(this.checked);">
+                    <label for="DebugLog" class="Toggle">Toggle</label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+</TABLE>
+<!-- ============================================================
+     THE TABS (Simon 2026-11-03: "on classic page we need to revise the layout to do something similar", the SqueezeDSP
+     page's tabs in its order, "Presets first then DSP, then the rest as they are"): one pane shown, the last one picked
+     remembered in this browser (sqdsp_core.js LocalShowTab)
+     ============================================================ -->
+<TABLE class="table-container" id="tbl_tabs">
+    <TR class="row-header">
+        <TD class="rowBody" colspan="3">
+            <div class="filter-group sqdsp-choice sqdsp-tabs" id="sqdsp-tabs">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="sqdsptab" value="presets" onchange="LocalShowTab(this.value);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_HTML_PRESETS" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="sqdsptab" value="dsp" onchange="LocalShowTab(this.value);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_LIVE_TAB_DSP" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="sqdsptab" value="src" onchange="LocalShowTab(this.value);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_LIVE_TAB_SRC" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="sqdsptab" value="pcm" onchange="LocalShowTab(this.value);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_LIVE_TAB_PCM" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="sqdsptab" value="dsd" onchange="LocalShowTab(this.value);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_LIVE_TAB_DSD" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="sqdsptab" value="peq" onchange="LocalShowTab(this.value);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_LIVE_TAB_PEQ" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="sqdsptab" value="conv" onchange="LocalShowTab(this.value);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_LIVE_TAB_CONV" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="sqdsptab" value="xfeed" onchange="LocalShowTab(this.value);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_LIVE_TAB_XFEED" | string %]</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+    </TR>
+</TABLE>
+<DIV class="sqdsp-pane" id="pane_presets" style="display: none;">
+<TABLE class="table-container">
+    <TR class="row-header" id="hdr_presets">
+        <TD class="rowTitle">
+            <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_HTML_PRESETS" | string %]</span>
+        </TD>
+        <TD class="rowBody"></TD>
         <TD class="rowSuffix" style="text-align: right;"><button class="sqdsp-click minibutton button-red" type="button"
 					id="btn_PresetMenu"
 					title="Preset options"
@@ -129,8 +283,12 @@ print ( $myversion );
 					onclick="openPresetMenu(this); reStyleElement('btn_LoadPreset', 'button-amber', 'button-teal'); ">&#8942;</button></TD>
     </TR>
 </TABLE>
-<DIV id="body_presets">
 <TABLE class="table-container section-body-table">
+    <TR style="height:0; visibility:hidden;">
+        <TD class="rowTitle"></TD>
+        <TD class="rowBody"></TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
 	<TR id="control_Preset">
 		<TD class="rowTitle">
 			<div class="tooltip">
@@ -158,7 +316,6 @@ print ( $myversion );
 			
 		</TD>
 	</TR>
-
     <TR id="control_NewPreset">
         <TD class="rowTitle">
             <div class="tooltip">
@@ -177,82 +334,27 @@ print ( $myversion );
 							 refreshPresetList();">Save</button>
         </TD>
     </TR>
-
-    <TR id="control_FIRWavFile">
-        <TD class="rowTitle">
-            <div class="tooltip">
-                <Output class="infoTitle">[% "PLUGIN_SQUEEZEDSP_ROOMCORR" | string %]</Output>
-                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_ROOMCORR_HELP" | string %]</span>
-            </div>
-        </TD>
-        <TD class="rowBody">
-            <select class="sqdsp-select" id="sel_FIRWavFile"
-                    onchange="NewFieldValue('FIRWavFile', this, false)">
-                <option value="-">None</option>
-            </select>
-        </TD>
-        <TD class="rowSuffix"></TD>
-    </TR>
-
-    <TR id="control_FIRStrength" inc="1">
-        <TD class="rowTitle">
-            <div class="tooltip">
-				<Output class="infoTitle">[% "PLUGIN_SQUEEZEDSP_FIRSTRENGTH" | string %]</Output>
-				<span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_FIRSTRENGTH_HELP" | string %]</span>
-
-            </div>
-        </TD>
-		<TD class="Slide">
-			<input class="range" type="range" orient="horizontal"
-				min="0" max="100" step="1" value="100"
-				onpointerdown="showBubble(this)" onpointerup="hideBubble(this)"
-				ondblclick="SliderReset.call(this);" onchange="iSlide(this)"
-				id="FIRStrength">
-			<output id="FIRStrengthBubble" class="bubble"></output>
-		</TD>
-        <TD class="rowSuffix">
-            <Input type="number" class="OutputVal" min="0" max="100" step="1"
-                   id="val_FIRStrength" onchange="valInputDecimal(this);"></Input>
-        </TD>
-    </TR>
 </TABLE>
-</DIV><!-- /body_presets -->
-
-
-<!-- ============================================================
-     SECTION: SIGNAL
-     LEDs sit in rowBody beside toggle; Clear alone in rowSuffix
-     ============================================================ -->
+</DIV>
+<DIV class="sqdsp-pane" id="pane_dsp" data-dsp="1" style="display: none;">
 <TABLE class="table-container">
-    <TR class="row-header" id="hdr_signal">
-        <TD class="rowTitle">
-            <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_SIGNAL" | string %]</span>
-        </TD>
-        <TD class="rowBody">
-            <div class="checkbox-row">
-                <div class="checkbox-group">
-                    <input class="Check" type="checkbox" id="toggle_signal" checked>
-                    <label class="Toggle toggle-section" for="toggle_signal">Toggle</label>
-                </div>
-                <span id="logSummary"></span>
+    <TR class="row-header" id="hdr_dsp">
+        <TD class="rowTitle" colspan="3">
+            <div class="tooltip">
+                <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_LIVE_TAB_DSP" | string %]</span>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_BYPASS_HELP" | string %]</span>
             </div>
-        </TD>
-        <TD class="rowSuffix">
-            <button class="sqdsp-click button button-amber" type="button"
-                    name="btn_ClearLog" value="Clear Log"
-                    onclick="SqueezeDSPClearLog(function(success, msg) {
-                        if (success) { DisplayAlert('Clear', 'Log Cleared', 2000); GetLogSummary(); }
-                        else { DisplayAlert('Clear', 'Error: ' + msg, 2000); }
-                    })">Clear Log</button>
         </TD>
     </TR>
 </TABLE>
-<DIV id="body_signal">
 <TABLE class="table-container section-body-table">
-	    <TR style="height:0; visibility:hidden;">
+    <TR style="height:0; visibility:hidden;">
         <TD class="rowTitle"></TD>
         <TD class="rowBody"></TD>
         <TD class="rowSuffix"></TD>
+    </TR>
+    <TR class="sqdsp-dspoff" style="display: none;">
+        <TD class="rowBody sqdsp-wide" colspan="3"><div class="sqdsp-note">[% "PLUGIN_SQUEEZEDSP_LIVE_DSP_OFF_TAB" | string %]</div></TD>
     </TR>
     <TR id="control_Preamp" inc="0.1">
         <TD class="rowTitle">
@@ -318,7 +420,6 @@ print ( $myversion );
                onchange="NewFieldValue('ReplayGain.spotify_gain', this, false);"></Input>
     </TD>
 </TR>
-
     <TR id="control_Delay.delay" inc="0.1">
         <TD class="rowTitle">
             <div class="tooltip">
@@ -339,7 +440,6 @@ print ( $myversion );
                    id="val_Delay.delay" onChange="valInputDecimal(this);"></Input>
         </TD>
     </TR>
-
     <TR id="control_Balance" inc="0.1">
         <TD class="rowTitle">
             <div class="tooltip">
@@ -360,7 +460,6 @@ print ( $myversion );
                    id="val_Balance" onChange="valInputDecimal(this);"></Input>
         </TD>
     </TR>
-
     <TR id="control_Width" inc="0.1">
         <TD class="rowTitle">
             <div class="tooltip">
@@ -381,7 +480,732 @@ print ( $myversion );
                    id="val_Width" onChange="valInputDecimal(this);"></Input>
         </TD>
     </TR>
+    <TR id="control_Loudness.enabled">
+        <TD class="rowTitle">
+            <div class="tooltip">
+                <label for="Loudness" class="infoTitle">Loudness</label>
+                <span class="tooltiptext">Switching this on will boost Bass and Treble when playing at lower volumes.</span>
+            </div>
+        </TD>
+        <TD class="rowBody">
+            <div class="checkbox-row">
+                <div class="checkbox-group">
+                    <input class="Check" type="checkbox"
+                           name="val_Loudness.enabled" id="Loudness" value="1"
+                           onclick="SwitchCheckbox(this, false); NewFieldValue('Loudness.enabled', this, false); updateLoudnessToggle();">
+                    <label for="Loudness" class="Toggle">Toggle</label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR id="control_Loudness">
+        <TD class="rowSubTitle">
+            <div class="tooltip">
+                [% "PLUGIN_SQUEEZEDSP_LOUDLEVEL" | string %]
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_LOUDLEVEL_HELP" | string %]</span>
+            </div>
+        </TD>
+        <TD class="Slide">
+            <input class="range" type="range" orient="horizontal"
+                   min="50" max="85" step="0.1" value="0"
+                   onpointerdown="showBubble(this)" onpointerup="hideBubble(this)"
+                   ondblclick="SliderReset.call(this);"
+                   onchange="iSlide(this); updatePEQGraph();"
+                   id="Loudness.listening_level">
+            <output id="Loudness.listening_levelBubble" class="bubble"></output>
+        </TD>
+        <TD class="rowSuffix">
+            <Input type="number" class="OutputVal" min="50" max="85" step="0.1"
+                   id="val_Loudness.listening_level"
+                   onChange="valInputDecimal(this); updatePEQGraph();"></Input>
+        </TD>
+    </TR>
+</TABLE>
+<!-- the DSP tab's sliders and gains wait for this Save (sqdsp_data.js) -->
+<div class="sqdsp-saverow" data-area="dsp" style="display: none;">
+    <span class="sqdsp-unsaved">[% "PLUGIN_SQUEEZEDSP_LIVE_UNSAVED" | string %]</span>
+    <button class="sqdsp-click button sqdsp-save" type="button" disabled
+            onclick="SqueezeDSPSaveAll();">[% "PLUGIN_SQUEEZEDSP_LIVE_APPLY" | string %]</button>
+</div>
+</DIV>
+<DIV class="sqdsp-pane" id="pane_src" data-dsp="1" style="display: none;">
+<TABLE class="table-container">
+    <TR class="row-header" id="hdr_src">
+        <TD class="rowTitle" colspan="3">
+            <div class="tooltip">
+                <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_SRC" | string %]</span>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_SRC_HELP" | string %]</span>
+            </div>
+        </TD>
+    </TR>
+</TABLE>
+<TABLE class="table-container section-body-table">
+    <TR style="height:0; visibility:hidden;">
+        <TD class="rowTitle"></TD>
+        <TD class="rowBody"></TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR class="sqdsp-dspoff" style="display: none;">
+        <TD class="rowBody sqdsp-wide" colspan="3"><div class="sqdsp-note">[% "PLUGIN_SQUEEZEDSP_LIVE_DSP_OFF_TAB" | string %]</div></TD>
+    </TR>
+    <TR id="control_SRC">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_SRC_CONVERT_TO" | string %]</span></TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice" id="src-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="srcmode" value="off"
+                               onchange="NewFieldValue('Upsample', this, false); LocalSetupAll();">
+                        <span>[% "PLUGIN_SQUEEZEDSP_LIVE_OFF" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="srcmode" value="on"
+                               onchange="NewFieldValue('Upsample', this, false); LocalSetupAll();">
+                        <span>PCM</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="srcmode" value="dsd"
+                               onchange="NewFieldValue('Upsample', this, false); LocalSetupAll();">
+                        <span>DSD</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR>
+        <TD class="rowBody sqdsp-wide" colspan="3"><div id="note_Upsample" class="sqdsp-note" style="display: none;"></div></TD>
+    </TR>
+    <TR id="control_UpsampleTarget" class="sqdsp-src-pcm">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_UPSAMPLE_TARGET" | string %]</span></TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice" id="upsample-target-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsampletarget" value="family" checked
+                               onchange="NewFieldValue('UpsampleTarget', this, false); LocalSetupUpsample();">
+                        <span>Per family</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsampletarget" value="fixed"
+                               onchange="NewFieldValue('UpsampleTarget', this, false); LocalSetupUpsample();">
+                        <span>Player max</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR id="control_UpsampleMax" class="sqdsp-src-pcm">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_UPSAMPLE_MAX" | string %]</span></TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice sqdsp-even" id="upsample-max-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsamplemax" value="0" checked
+                               onchange="NewFieldValue('UpsampleMax', this, false); LocalSetupUpsample();">
+                        <span>[% "PLUGIN_SQUEEZEDSP_UPSAMPLE_MAX_NONE" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsamplemax" value="768000"
+                               onchange="NewFieldValue('UpsampleMax', this, false); LocalSetupUpsample();">
+                        <span>768 kHz</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsamplemax" value="384000"
+                               onchange="NewFieldValue('UpsampleMax', this, false); LocalSetupUpsample();">
+                        <span>384 kHz</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsamplemax" value="192000"
+                               onchange="NewFieldValue('UpsampleMax', this, false); LocalSetupUpsample();">
+                        <span>192 kHz</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsamplemax" value="96000"
+                               onchange="NewFieldValue('UpsampleMax', this, false); LocalSetupUpsample();">
+                        <span>96 kHz</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR id="control_UpsamplePCMFilterCD" class="sqdsp-src-pcm">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_SRC_FILTER_CD" | string %]</span></TD>
+        <TD class="rowBody">
+            <!-- the filter family (0.1.72.44): one dropdown of name, length and phase, filled by sqdsp_core.js -->
+            <select class="sqdsp-select sqdsp-filter" id="upsample-pcm-filter-cd-selector"
+                    onchange="NewFieldValue('UpsamplePCMFilterCD', this, false); LocalSetupUpsample();"></select>
+        </TD>
+        <!-- the filter guide (0.1.72.59), in a new tab; framed, in the frame (the start-up script) -->
+        <TD class="rowSuffix"><a class="sqdsp-guide" href="/plugins/SqueezeDSP/filters.html?v=[% cacheBust %]#src" target="_blank" rel="noopener">[% "PLUGIN_SQUEEZEDSP_FILTER_GUIDE" | string %]</a></TD>
+    </TR>
+    <TR id="control_UpsamplePCMFilterHiRes" class="sqdsp-src-pcm">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_SRC_FILTER_HIRES" | string %]</span></TD>
+        <TD class="rowBody">
+            <!-- the filter family (0.1.72.44): one dropdown of name, length and phase, filled by sqdsp_core.js -->
+            <select class="sqdsp-select sqdsp-filter" id="upsample-pcm-filter-hires-selector"
+                    onchange="NewFieldValue('UpsamplePCMFilterHiRes', this, false); LocalSetupUpsample();"></select>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR id="control_UpsampleDSDRate" class="sqdsp-src-dsd">
+        <TD class="rowTitle" style="padding-left: 28px;"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_SRC_DSD_RATE" | string %]</span></TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice" id="dsd-rate-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsampledsdrate" value="2822400"
+                               onchange="NewFieldValue('UpsampleDSDRate', this, false); LocalSetupAll();">
+                        <span>DSD64</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsampledsdrate" value="5644800"
+                               onchange="NewFieldValue('UpsampleDSDRate', this, false); LocalSetupAll();">
+                        <span>DSD128</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsampledsdrate" value="11289600"
+                               onchange="NewFieldValue('UpsampleDSDRate', this, false); LocalSetupAll();">
+                        <span>DSD256</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsampledsdrate" value="22579200"
+                               onchange="NewFieldValue('UpsampleDSDRate', this, false); LocalSetupAll();">
+                        <span>DSD512</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR id="control_UpsampleDSDSource" class="sqdsp-src-dsd">
+        <TD class="rowTitle" style="padding-left: 28px;">
+            <div class="tooltip">
+                <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE" | string %]</span>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_HELP" | string %]</span>
+            </div>
+        </TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice sqdsp-even" id="dsd-source-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsampledsdsource" value="upsample"
+                               onchange="NewFieldValue('UpsampleDSDSource', this, false); LocalSetupAll();">
+                        <span>[% "PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_UP" | string %]</span>
+                    </label>
+                    <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_UP_HELP" | string %]</span>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsampledsdsource" value="source"
+                               onchange="NewFieldValue('UpsampleDSDSource', this, false); LocalSetupAll();">
+                        <span>[% "PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_OWN" | string %]</span>
+                    </label>
+                    <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_OWN_HELP" | string %]</span>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="upsampledsdsource" value="untouched"
+                               onchange="NewFieldValue('UpsampleDSDSource', this, false); LocalSetupAll();">
+                        <span>[% "PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_LEAVE" | string %]</span>
+                    </label>
+                    <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_LEAVE_HELP" | string %]</span>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR id="control_UpsampleFilterCD" class="sqdsp-src-dsd">
+        <TD class="rowTitle" style="padding-left: 28px;"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_SRC_FILTER_CD" | string %]</span></TD>
+        <TD class="rowBody">
+            <!-- the filter family (0.1.72.44): one dropdown of name, length and phase, filled by sqdsp_core.js -->
+            <select class="sqdsp-select sqdsp-filter" id="upsample-filter-cd-selector"
+                    onchange="NewFieldValue('UpsampleFilterCD', this, false); LocalSetupUpsample();"></select>
+        </TD>
+        <!-- the filter guide (0.1.72.59), in a new tab; framed, in the frame (the start-up script) -->
+        <TD class="rowSuffix"><a class="sqdsp-guide" href="/plugins/SqueezeDSP/filters.html?v=[% cacheBust %]#src" target="_blank" rel="noopener">[% "PLUGIN_SQUEEZEDSP_FILTER_GUIDE" | string %]</a></TD>
+    </TR>
+    <TR id="control_UpsampleFilterHiRes" class="sqdsp-src-dsd">
+        <TD class="rowTitle" style="padding-left: 28px;"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_SRC_FILTER_HIRES" | string %]</span></TD>
+        <TD class="rowBody">
+            <!-- the filter family (0.1.72.44): one dropdown of name, length and phase, filled by sqdsp_core.js -->
+            <select class="sqdsp-select sqdsp-filter" id="upsample-filter-hires-selector"
+                    onchange="NewFieldValue('UpsampleFilterHiRes', this, false); LocalSetupUpsample();"></select>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+</TABLE>
+</DIV>
+<DIV class="sqdsp-pane" id="pane_pcm" data-dsp="1" style="display: none;">
+<TABLE class="table-container">
+    <TR class="row-header" id="hdr_pcm">
+        <TD class="rowTitle" colspan="3">
+            <div class="tooltip">
+                <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_PCM_PROC" | string %]</span>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_PCM_PROC_HELP" | string %]</span>
+            </div>
+        </TD>
+    </TR>
+</TABLE>
+<TABLE class="table-container section-body-table">
+    <TR style="height:0; visibility:hidden;">
+        <TD class="rowTitle"></TD>
+        <TD class="rowBody"></TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR class="sqdsp-dspoff" style="display: none;">
+        <TD class="rowBody sqdsp-wide" colspan="3"><div class="sqdsp-note">[% "PLUGIN_SQUEEZEDSP_LIVE_DSP_OFF_TAB" | string %]</div></TD>
+    </TR>
+    <TR id="control_OutputFormat">
+        <TD class="rowTitle">
+            <div class="tooltip">
+                <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_OUTPUT" | string %]</span>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_OUTPUT_HELP" | string %]</span>
+            </div>
+        </TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice" id="output-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="outputformat" value="FLAC" checked
+                               onchange="NewFieldValue('OutputFormat', this, false); LocalSetupOutput(); LocalSetupUpsample();">
+                        <span>FLAC 24-bit</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="outputformat" value="PCM"
+                               onchange="NewFieldValue('OutputFormat', this, false); LocalSetupOutput(); LocalSetupUpsample();">
+                        <span>PCM (WAV 24-bit)</span>
+                    </label>
+                    <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_OUTPUT_WAV_HELP" | string %]</span>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR>
+        <TD class="rowBody sqdsp-wide" colspan="3"><div id="note_OutputFormat" class="sqdsp-note" style="display: none;"></div></TD>
+    </TR>
+</TABLE>
+</DIV>
+<DIV class="sqdsp-pane" id="pane_dsd" data-dsp="1" style="display: none;">
+<TABLE class="table-container">
+    <TR class="row-header" id="hdr_dsd">
+        <TD class="rowTitle" colspan="3">
+            <div class="tooltip">
+                <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_DSD_PROC" | string %]</span>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_DSD_PROC_HELP" | string %]</span>
+            </div>
+        </TD>
+    </TR>
+</TABLE>
+<TABLE class="table-container section-body-table">
+    <TR style="height:0; visibility:hidden;">
+        <TD class="rowTitle"></TD>
+        <TD class="rowBody"></TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR class="sqdsp-dspoff" style="display: none;">
+        <TD class="rowBody sqdsp-wide" colspan="3"><div class="sqdsp-note">[% "PLUGIN_SQUEEZEDSP_LIVE_DSP_OFF_TAB" | string %]</div></TD>
+    </TR>
+    <TR id="control_DSDOut">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_OUTPUT" | string %]</span></TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice sqdsp-even" id="dsd-output-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdoutput" value="0"
+                               onchange="NewFieldValue('DSDOut', this, false); LocalSetupAll();">
+                        <span>[% "PLUGIN_SQUEEZEDSP_DSD_TO_PCM" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdoutput" value="1"
+                               onchange="NewFieldValue('DSDOut', this, false); LocalSetupAll();">
+                        <span>[% "PLUGIN_SQUEEZEDSP_DSD_TO_DSD" | string %]</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR>
+        <TD class="rowBody sqdsp-wide" colspan="3"><div id="note_DSDOut" class="sqdsp-note" style="display: none;"></div></TD>
+    </TR>
+    <TR class="sqdsp-group">
+        <TD class="rowBody sqdsp-wide" colspan="3"><span class="sqdsp-grp">[% "PLUGIN_SQUEEZEDSP_DSD_DECODER" | string %]</span></TD>
+    </TR>
+    <TR id="control_DSDCutoff">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_DSD_CUTOFF" | string %]</span></TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice sqdsp-even" id="dsd-cutoff-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdcutoff" value="24000"
+                               onchange="NewFieldValue('DSDCutoff', this, false);">
+                        <span>24 kHz</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdcutoff" value="30000"
+                               onchange="NewFieldValue('DSDCutoff', this, false);">
+                        <span>30 kHz</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdcutoff" value="50000"
+                               onchange="NewFieldValue('DSDCutoff', this, false);">
+                        <span>50 kHz</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdcutoff" value="0"
+                               onchange="NewFieldValue('DSDCutoff', this, false);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_DSD_NONE" | string %]</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR id="control_DSDGain">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_DSD_GAIN" | string %]</span></TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice sqdsp-even" id="dsd-gain-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdgain" value="0"
+                               onchange="NewFieldValue('DSDGain', this, false);">
+                        <span>0 dB</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdgain" value="6"
+                               onchange="NewFieldValue('DSDGain', this, false);">
+                        <span>+6 dB</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR id="control_DSDIntegrator">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_DSD_INTEGRATOR" | string %]</span></TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice sqdsp-even" id="dsd-integrator-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdintegrator" value="lin"
+                               onchange="NewFieldValue('DSDIntegrator', this, false);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_DSD_INT_LIN" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdintegrator" value="int"
+                               onchange="NewFieldValue('DSDIntegrator', this, false);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_DSD_INT_INT" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdintegrator" value="min"
+                               onchange="NewFieldValue('DSDIntegrator', this, false);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_DSD_INT_MIN" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdintegrator" value="nonring"
+                               onchange="NewFieldValue('DSDIntegrator', this, false);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_SRC_FILTER_NONRING" | string %]</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR>
+        <TD class="rowBody sqdsp-wide" colspan="3"><div id="note_DSDIntegrator" class="sqdsp-note" style="display: none;"></div></TD>
+    </TR>
+    <TR class="sqdsp-group">
+        <TD class="rowBody sqdsp-wide" colspan="3"><span class="sqdsp-grp">[% "PLUGIN_SQUEEZEDSP_DSD_ENCODER" | string %]</span></TD>
+    </TR>
+    <TR id="control_DSDOutMod">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_DSD_OUT_MOD" | string %]</span></TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice sqdsp-even" id="dsdout-mod-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdoutmod" value="standard"
+                               onchange="NewFieldValue('DSDOutMod', this, false);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_DSD_OUT_STANDARD" | string %]</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdoutmod" value="clans"
+                               onchange="NewFieldValue('DSDOutMod', this, false);">
+                        <span>CLANS</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdoutmod" value="adaptive"
+                               onchange="NewFieldValue('DSDOutMod', this, false);">
+                        <span>[% "PLUGIN_SQUEEZEDSP_DSD_OUT_ADAPTIVE" | string %]</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+        <!-- the filter guide (0.1.72.59), in a new tab; framed, in the frame (the start-up script) -->
+        <TD class="rowSuffix"><a class="sqdsp-guide" href="/plugins/SqueezeDSP/filters.html?v=[% cacheBust %]#mod" target="_blank" rel="noopener">[% "PLUGIN_SQUEEZEDSP_FILTER_GUIDE" | string %]</a></TD>
+    </TR>
+    <TR id="control_DSDOutDSP">
+        <TD class="rowTitle"><span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_DSD_OUT_DSP" | string %]</span></TD>
+        <TD class="rowBody">
+            <div class="filter-group sqdsp-choice sqdsp-even" id="dsdout-dsp-selector">
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdoutdsp" value="352800"
+                               onchange="NewFieldValue('DSDOutDSP', this, false); LocalSetupAll();">
+                        <span>DXD 352.8 kHz</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdoutdsp" value="176400"
+                               onchange="NewFieldValue('DSDOutDSP', this, false); LocalSetupAll();">
+                        <span>176.4 kHz</span>
+                    </label>
+                </div>
+                <div class="filter-type-container">
+                    <label class="filter-type">
+                        <input type="radio" name="dsdoutdsp" value="native"
+                               onchange="NewFieldValue('DSDOutDSP', this, false); LocalSetupAll();">
+                        <span>[% "PLUGIN_SQUEEZEDSP_DSD_NATIVE" | string %]</span>
+                    </label>
+                </div>
+            </div>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+</TABLE>
+</DIV>
+<DIV class="sqdsp-pane" id="pane_peq" data-dsp="1" style="display: none;">
+<TABLE class="table-container">
+    <TR class="row-header" id="hdr_peq">
+        <TD class="rowTitle" colspan="3">
+            <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_EQUALIZER_SECTION" | string %]</span>
+        </TD>
+    </TR>
+</TABLE>
+<TABLE class="table-container section-body-table sqdsp-dspoff" style="display: none;">
+    <TR><TD class="rowBody sqdsp-wide" colspan="3"><div class="sqdsp-note">[% "PLUGIN_SQUEEZEDSP_LIVE_DSP_OFF_TAB" | string %]</div></TD></TR>
+</TABLE>
+<div id="peqGraphContainer" class="panel">
+    <div class="graph-wrapper">
+        <div class="y-axis-container">
+            <div class="y-axis-label">Gain (dB)</div>
+        </div>
+        <div class="graph-inner-container">
+            <div id="peqGraph"></div>
+            <div class="x-axis-container">
+                <div class="x-axis-label">Frequency (Hz)</div>
+            </div>
+        </div>
+    </div>
+</div>
 
+<!-- PEQ Bands row — UNCHANGED from original -->
+<TABLE class="table-container">
+    <TR id="control_PEQHeader" class="row-header" >
+        <TD class="rowTitle">
+            <div class="tooltip">
+                <label for="peqContainer" class="infoTitle">
+                    [% "PLUGIN_SQUEEZEDSP_EQUALIZER" | string %]
+                </label>
+                <span class="tooltiptext">
+                    [% "PLUGIN_SQUEEZEDSP_EQUALIZER_HELP" | string %]
+                </span>
+            </div>
+        </TD>
+        <TD class="rowBody">
+            <div id="PEQ-filter-selector" class="filter-group">
+                <!-- Filter Type Selector injected here -->
+            </div>
+        </TD>
+        <TD class="rowSuffix">
+            <button class="sqdsp-click button button-blue"
+                    value="New" onclick="AddPEQBand();">Add</button>
+        </TD>
+    </TR>
+</TABLE>
+
+<div id="peqContainer">
+    <!-- PEQ bands injected here -->
+</div>
+<!-- the bands (and an import's) wait for this Save (sqdsp_data.js) -->
+<div class="sqdsp-saverow" data-area="peq" style="display: none;">
+    <span class="sqdsp-unsaved">[% "PLUGIN_SQUEEZEDSP_LIVE_UNSAVED" | string %]</span>
+    <button class="sqdsp-click button sqdsp-save" type="button" disabled
+            onclick="SqueezeDSPSaveAll();">[% "PLUGIN_SQUEEZEDSP_LIVE_APPLY" | string %]</button>
+</div>
+<TABLE class="table-container">
+    <TR class="row-header" id="hdr_external">
+        <TD class="rowTitle">
+            <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_IMPORTFILTERS" | string %]</span>
+        </TD>
+        <TD class="rowBody"></TD>
+        <TD class="rowSuffix" style="text-align: right;"></TD>
+    </TR>
+</TABLE>
+<div id="FileDrop" class="drop_zone">
+    [% "PLUGIN_SQUEEZEDSP_DROPZONE" | string %]<BR> -or- <BR>
+    <label class="button button-blue" style="width:185px;" for="filePicker">[% "PLUGIN_SQUEEZEDSP_CHOOSEFILE" | string %]</label>
+    <input type="file" id="filePicker"
+           accept=".txt,.wav,text/plain,audio/wav"
+           class="button button-blue"><BR>
+    <output id="LastFile"></output>
+</div>
+
+<table class="table-container">
+    <tr id="control_HeadphoneEQ">
+        <td class="rowTitle">
+            <div class="tooltip">
+                <label class="infoTitle">[% "PLUGIN_SQUEEZEDSP_HEADPHONEEQ" | string %]
+                    <span style="font-size:0.75em; color:#e67e00;">[% "PLUGIN_SQUEEZEDSP_HEADPHONEEQ_EXPERIMENTAL" | string %]</span>
+                </label>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_HEADPHONEEQ_HELP" | string %]</span>
+            </div>
+        </td>
+        <td class="rowBody">
+            <div id="autoeq-search-container">
+                <input type="text" id="autoeq-search" class="sqdsp-edit"
+                       placeholder='[% "PLUGIN_SQUEEZEDSP_HEADPHONEEQ_PLACEHOLDER" | string %]'
+                       autocomplete="off" spellcheck="false">
+                <div id="autoeq-dropdown"></div>
+            </div>
+        </td>
+        <td class="rowSuffix">
+            <span id="autoeq-status"></span>
+        </td>
+    </tr>
+</table>
+</DIV>
+<DIV class="sqdsp-pane" id="pane_conv" data-dsp="1" style="display: none;">
+<TABLE class="table-container">
+    <TR class="row-header" id="hdr_conv">
+        <TD class="rowTitle" colspan="3">
+            <div class="tooltip">
+                <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_LIVE_TAB_CONV" | string %]</span>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_ROOMCORR_HELP" | string %]</span>
+            </div>
+        </TD>
+    </TR>
+</TABLE>
+<TABLE class="table-container section-body-table">
+    <TR style="height:0; visibility:hidden;">
+        <TD class="rowTitle"></TD>
+        <TD class="rowBody"></TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR class="sqdsp-dspoff" style="display: none;">
+        <TD class="rowBody sqdsp-wide" colspan="3"><div class="sqdsp-note">[% "PLUGIN_SQUEEZEDSP_LIVE_DSP_OFF_TAB" | string %]</div></TD>
+    </TR>
+    <TR id="control_FIRWavFile">
+        <TD class="rowTitle">
+            <div class="tooltip">
+                <Output class="infoTitle">[% "PLUGIN_SQUEEZEDSP_ROOMCORR" | string %]</Output>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_ROOMCORR_HELP" | string %]</span>
+            </div>
+        </TD>
+        <TD class="rowBody">
+            <select class="sqdsp-select" id="sel_FIRWavFile"
+                    onchange="NewFieldValue('FIRWavFile', this, false)">
+                <option value="-">None</option>
+            </select>
+        </TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR id="control_FIRStrength" inc="1">
+        <TD class="rowTitle">
+            <div class="tooltip">
+				<Output class="infoTitle">[% "PLUGIN_SQUEEZEDSP_FIRSTRENGTH" | string %]</Output>
+				<span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_FIRSTRENGTH_HELP" | string %]</span>
+
+            </div>
+        </TD>
+		<TD class="Slide">
+			<input class="range" type="range" orient="horizontal"
+				min="0" max="100" step="1" value="100"
+				onpointerdown="showBubble(this)" onpointerup="hideBubble(this)"
+				ondblclick="SliderReset.call(this);" onchange="iSlide(this)"
+				id="FIRStrength">
+			<output id="FIRStrengthBubble" class="bubble"></output>
+		</TD>
+        <TD class="rowSuffix">
+            <Input type="number" class="OutputVal" min="0" max="100" step="1"
+                   id="val_FIRStrength" onchange="valInputDecimal(this);"></Input>
+        </TD>
+    </TR>
+</TABLE>
+<!-- FIR Strength waits for this Save (sqdsp_data.js) -->
+<div class="sqdsp-saverow" data-area="conv" style="display: none;">
+    <span class="sqdsp-unsaved">[% "PLUGIN_SQUEEZEDSP_LIVE_UNSAVED" | string %]</span>
+    <button class="sqdsp-click button sqdsp-save" type="button" disabled
+            onclick="SqueezeDSPSaveAll();">[% "PLUGIN_SQUEEZEDSP_LIVE_APPLY" | string %]</button>
+</div>
+</DIV>
+<DIV class="sqdsp-pane" id="pane_xfeed" data-dsp="1" style="display: none;">
+<TABLE class="table-container">
+    <TR class="row-header" id="hdr_xfeed">
+        <TD class="rowTitle" colspan="3">
+            <div class="tooltip">
+                <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_LIVE_TAB_XFEED" | string %]</span>
+                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_CROSSFEED_HELP" | string %]</span>
+            </div>
+        </TD>
+    </TR>
+</TABLE>
+<TABLE class="table-container section-body-table">
+    <TR style="height:0; visibility:hidden;">
+        <TD class="rowTitle"></TD>
+        <TD class="rowBody"></TD>
+        <TD class="rowSuffix"></TD>
+    </TR>
+    <TR class="sqdsp-dspoff" style="display: none;">
+        <TD class="rowBody sqdsp-wide" colspan="3"><div class="sqdsp-note">[% "PLUGIN_SQUEEZEDSP_LIVE_DSP_OFF_TAB" | string %]</div></TD>
+    </TR>
     <TR id="control_Crossfeed">
     <TD class="rowTitle">
         <div class="tooltip">
@@ -434,181 +1258,18 @@ print ( $myversion );
         </div>
     </TD>
     <TD class="rowSuffix"></TD>
-</TR-->
-
-    <TR id="control_Loudness.enabled">
-        <TD class="rowTitle">
-            <div class="tooltip">
-                <label for="Loudness" class="infoTitle">Loudness</label>
-                <span class="tooltiptext">Switching this on will boost Bass and Treble when playing at lower volumes.</span>
-            </div>
-        </TD>
-        <TD class="rowBody">
-            <div class="checkbox-row">
-                <div class="checkbox-group">
-                    <input class="Check" type="checkbox"
-                           name="val_Loudness.enabled" id="Loudness" value="1"
-                           onclick="SwitchCheckbox(this, false); NewFieldValue('Loudness.enabled', this, false); updateLoudnessToggle();">
-                    <label for="Loudness" class="Toggle">Toggle</label>
-                </div>
-            </div>
-        </TD>
-        <TD class="rowSuffix"></TD>
-    </TR>
-
-    <TR id="control_Loudness">
-        <TD class="rowSubTitle">
-            <div class="tooltip">
-                [% "PLUGIN_SQUEEZEDSP_LOUDLEVEL" | string %]
-                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_LOUDLEVEL_HELP" | string %]</span>
-            </div>
-        </TD>
-        <TD class="Slide">
-            <input class="range" type="range" orient="horizontal"
-                   min="50" max="85" step="0.1" value="0"
-                   onpointerdown="showBubble(this)" onpointerup="hideBubble(this)"
-                   ondblclick="SliderReset.call(this);"
-                   onchange="iSlide(this); updatePEQGraph();"
-                   id="Loudness.listening_level">
-            <output id="Loudness.listening_levelBubble" class="bubble"></output>
-        </TD>
-        <TD class="rowSuffix">
-            <Input type="number" class="OutputVal" min="50" max="85" step="0.1"
-                   id="val_Loudness.listening_level"
-                   onChange="valInputDecimal(this); updatePEQGraph();"></Input>
-        </TD>
-    </TR>
+</TR>
 </TABLE>
-</DIV><!-- /body_signal -->
+</DIV>
 
 
-<!-- ============================================================
-     SECTION: EQUALIZER
-     ============================================================ -->
-<TABLE class="table-container">
-    <TR class="row-header" id="hdr_eq">
-        <TD class="rowTitle">
-            <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_EQUALIZER_SECTION" | string %]</span>
-        </TD>
-        <TD class="rowBody">
-            <div class="checkbox-row">
-                <div class="checkbox-group">
-                    <input class="Check" type="checkbox" id="toggle_eq" checked>
-                    <label class="Toggle toggle-section" for="toggle_eq">Toggle</label>
-                </div>
-            </div>
-        </TD>
-        <TD class="rowSuffix"></TD>
-    </TR>
-</TABLE>
-<DIV id="body_eq">
-<div id="peqGraphContainer" class="panel">
-    <div class="graph-wrapper">
-        <div class="y-axis-container">
-            <div class="y-axis-label">Gain (dB)</div>
-        </div>
-        <div class="graph-inner-container">
-            <div id="peqGraph"></div>
-            <div class="x-axis-container">
-                <div class="x-axis-label">Frequency (Hz)</div>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- PEQ Bands row — UNCHANGED from original -->
-<TABLE class="table-container">
-    <TR id="control_PEQHeader" class="row-header" >
-        <TD class="rowTitle">
-            <div class="tooltip">
-                <label for="peqContainer" class="infoTitle">
-                    [% "PLUGIN_SQUEEZEDSP_EQUALIZER" | string %]
-                </label>
-                <span class="tooltiptext">
-                    [% "PLUGIN_SQUEEZEDSP_EQUALIZER_HELP" | string %]
-                </span>
-            </div>
-        </TD>
-        <TD class="rowBody">
-            <div id="PEQ-filter-selector" class="filter-group">
-                <!-- Filter Type Selector injected here -->
-            </div>
-        </TD>
-        <TD class="rowSuffix">
-            <button class="sqdsp-click button button-blue"
-                    value="New" onclick="AddPEQBand();">Add</button>
-        </TD>
-    </TR>
-</TABLE>
-
-<div id="peqContainer">
-    <!-- PEQ bands injected here -->
-</div>
-</DIV><!-- /body_eq -->
-
-
-<!-- ============================================================
-     SECTION: EXTERNAL SOURCES
-     ============================================================ -->
-<TABLE class="table-container">
-    <TR class="row-header" id="hdr_external">
-        <TD class="rowTitle">
-            <span class="infoTitle">[% "PLUGIN_SQUEEZEDSP_IMPORTFILTERS" | string %]</span>
-        </TD>
-        <TD class="rowBody">
-            <div class="checkbox-row">
-                <div class="checkbox-group">
-                    <input class="Check" type="checkbox" id="toggle_external" checked>
-                    <label class="Toggle toggle-section" for="toggle_external">Toggle</label>
-                </div>
-            </div>
-        </TD>
-        <TD class="rowSuffix"></TD>
-    </TR>
-</TABLE>
-<DIV id="body_external">
-<div id="FileDrop" class="drop_zone">
-    [% "PLUGIN_SQUEEZEDSP_DROPZONE" | string %]<BR> -or- <BR>
-    <label class="button button-blue" style="width:185px;" for="filePicker">[% "PLUGIN_SQUEEZEDSP_CHOOSEFILE" | string %]</label>
-    <input type="file" id="filePicker"
-           accept=".txt,.wav,text/plain,audio/wav"
-           class="button button-blue"><BR>
-    <output id="LastFile"></output>
-</div>
-
-<table class="table-container">
-    <tr id="control_HeadphoneEQ">
-        <td class="rowTitle">
-            <div class="tooltip">
-                <label class="infoTitle">[% "PLUGIN_SQUEEZEDSP_HEADPHONEEQ" | string %]
-                    <span style="font-size:0.75em; color:#e67e00;">[% "PLUGIN_SQUEEZEDSP_HEADPHONEEQ_EXPERIMENTAL" | string %]</span>
-                </label>
-                <span class="tooltiptext">[% "PLUGIN_SQUEEZEDSP_HEADPHONEEQ_HELP" | string %]</span>
-            </div>
-        </td>
-        <td class="rowBody">
-            <div id="autoeq-search-container">
-                <input type="text" id="autoeq-search" class="sqdsp-edit"
-                       placeholder='[% "PLUGIN_SQUEEZEDSP_HEADPHONEEQ_PLACEHOLDER" | string %]'
-                       autocomplete="off" spellcheck="false">
-                <div id="autoeq-dropdown"></div>
-            </div>
-        </td>
-        <td class="rowSuffix">
-            <span id="autoeq-status"></span>
-        </td>
-    </tr>
-</table>
-</DIV><!-- /body_external -->
-
-</DIV><!-- /DSP_container -->
-
-<!-- Ko-fi float -->
-<div id="kofi-float" style="position:fixed; bottom:12px; right:12px; opacity:0.75; z-index:999;"
-     onmouseover="this.style.opacity='1'"
-     onmouseout="this.style.opacity='0.75'">
-    <script type='text/javascript' src='https://storage.ko-fi.com/cdn/widget/Widget_2.js'></script>
-    <script type='text/javascript'>kofiwidget2.init('Support me on Ko-fi', '#72a4f2', 'Y8Y31UOE3D'); kofiwidget2.draw();</script>
+<!-- SUPPORT (Simon 2026-11-26: "the links to ko-fi and buyme a coffee stop you seeing or interacting can we have those at
+     bottom like the new interface below all the controls rather than as they are currently and float?"): Fox's Ko-fi and
+     Simon's Buy Me a Coffee as plain links under everything, as on the SqueezeDSP page. Fox's floating widget (its script
+     from storage.ko-fi.com) lay over the controls, on a phone over the note and Save -->
+<div class="sqdsp-support">
+    <a class="sqdsp-supportlink" href="https://ko-fi.com/Y8Y31UOE3D" target="_blank" rel="noopener">Ko-fi (Foxenfurter)</a>
+    <a class="sqdsp-supportlink" href="https://buymeacoffee.com/crystalgipsy" target="_blank" rel="noopener">Buy me a coffee (CrystalGipsy)</a>
 </div>
 
 [% END %]
@@ -638,8 +1299,8 @@ function handleFileSelection(event) {
 }
 
 function handleUnsavedChanges(event) {
-    var applyButton = document.getElementById('btn_Apply');
-    if (applyButton && applyButton.classList.contains('button-amber')) {
+    // anything waiting for a Save (sqdsp_data.js)
+    if (typeof sqdspWaiting === 'function' && sqdspWaiting()) {
         event.preventDefault();
         event.returnValue = 'You have unsaved changes. Press Leave to exit and Cancel to go back.';
         return event.returnValue;
@@ -650,7 +1311,8 @@ document.addEventListener('DOMContentLoaded', function() {
     updateTextConstants();
     initializeApp();
     initAutoEQUI();
-    initSectionToggles();
+    LocalInitTabs();
+    LocalStartSpeed();
 
     var theme = logParentTheme();
     applyThemeClass(theme);
@@ -667,6 +1329,15 @@ document.addEventListener('DOMContentLoaded', function() {
 
     var graphContainer = document.getElementById('peqGraphContainer');
     if (graphContainer) _graphObserver.observe(graphContainer);
+
+    // the filter guide's links: framed, in the frame (Simon 2026-11-25: "It should just open in its iframe"). Material's
+    // dialog takes a plain link's click into its own frame and its back arrow returns here, so a new tab there opened a
+    // second window as well. A new tab only when the page has the window; a frame of another origin throws: framed too.
+    var framed = true;
+    try { framed = window.top !== window.self; } catch (e) {}
+    if (framed) {
+        Array.prototype.forEach.call(document.querySelectorAll('a.sqdsp-guide'), function (a) { a.removeAttribute('target'); });
+    }
 
     window.addEventListener('beforeunload', handleUnsavedChanges);
 });

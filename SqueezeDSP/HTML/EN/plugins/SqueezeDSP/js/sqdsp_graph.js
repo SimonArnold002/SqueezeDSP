@@ -77,9 +77,10 @@ function updatePEQGraph() {
 		let containerWidth = graphDiv.clientWidth || container?.clientWidth || 0;
 		let containerHeight = graphDiv.clientHeight || container?.clientHeight || 0;
 
-        // If layout hasn't settled yet, defer one frame
+        // If layout hasn't settled yet, defer one frame. A graph not displayed at all (its tab not shown, or no bands
+        // and no loudness) is not retried every frame: the page's ResizeObserver draws it once it has a size
         if (containerWidth === 0 || containerHeight === 0) {
-            requestAnimationFrame(() => updatePEQGraph());
+            if (container && container.getClientRects().length) requestAnimationFrame(() => updatePEQGraph());
             return;
         }
         
@@ -391,24 +392,12 @@ class FrequencyResponsePlotter {
         svg += `</svg>`;
         return svg;
     }
-// Add this function to detect Material UI
+// whether the page is inside Material
 	detectMaterialUI() {
     const materialLink = document.querySelector('link[href*="/material/"]');
 	return materialLink !== null;
 	}
 
-    detectMaterialUI_old() {
-        // Check if we're in Material UI mode
-        // You can implement this based on your application
-        // For now, let's check for common Material UI indicators
-        const hasMaterialIcons = document.querySelector('link[href*="material-icons"]') !== null;
-        const hasMaterialComponents = document.querySelector('.mdc-') !== null;
-        const bodyClasses = document.body.className;
-        
-        return hasMaterialIcons || hasMaterialComponents || 
-               bodyClasses.includes('material') || bodyClasses.includes('mdc') ||
-               bodyClasses.includes('material-ui');
-    }
     /**
      * Generate grid lines with theme colors
      */
@@ -476,7 +465,6 @@ class FrequencyResponsePlotter {
                 grid += `<text x="${x}" y="${axisBottom + yOffset}" text-anchor="middle" font-family="Arial, sans-serif" font-size="${tickFontSize}" fill="${this.textColor}">${label}</text>`;
             }
         });
-        // Add this at the end of _generateGrid (temporarily):
 
         return grid;
     }
