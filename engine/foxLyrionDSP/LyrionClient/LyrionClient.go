@@ -173,36 +173,22 @@ func readAll(conn net.Conn, buf []byte) (int, error) {
 }
 
 type trackGainResponse struct {
-	URL           string      `json:"url"`
-	TrackGain     interface{} `json:"track_gain"`
-	TrackPeak     interface{} `json:"track_peak"`
-	AlbumGain     interface{} `json:"album_gain"`
-	AlbumPeak     interface{} `json:"album_peak"`
-	AlbumMatch    int         `json:"album_match"`
-	AlbumID       string      `json:"album_id"`
-	NextURL       string      `json:"next_url"`
-	NextTrackGain interface{} `json:"next_track_gain"`
-	NextTrackPeak interface{} `json:"next_track_peak"`
-	NextAlbumGain interface{} `json:"next_album_gain"`
-	NextAlbumPeak interface{} `json:"next_album_peak"`
-	NextAlbumID   string      `json:"next_album_id"`
-	Error         string      `json:"error"`
+	URL        string      `json:"url"`
+	TrackGain  interface{} `json:"track_gain"`
+	TrackPeak  interface{} `json:"track_peak"`
+	AlbumGain  interface{} `json:"album_gain"`
+	AlbumPeak  interface{} `json:"album_peak"`
+	AlbumMatch int         `json:"album_match"`
+	Error      string      `json:"error"`
 }
 
 type TrackGainResult struct {
-	URL           string
-	TrackGain     *float64
-	TrackPeak     *float64
-	AlbumGain     *float64
-	AlbumPeak     *float64
-	AlbumMatch    bool
-	AlbumID       string
-	NextURL       string
-	NextTrackGain *float64
-	NextTrackPeak *float64
-	NextAlbumGain *float64
-	NextAlbumPeak *float64
-	NextAlbumID   string
+	URL        string
+	TrackGain  *float64
+	TrackPeak  *float64
+	AlbumGain  *float64
+	AlbumPeak  *float64
+	AlbumMatch bool
 }
 
 func parseOptionalFloat(n json.Number) *float64 {
@@ -248,7 +234,15 @@ func parseOptionalFloatInterface(val interface{}) *float64 {
 }
 
 func (c *Client) GetCurrentTrackGain(ctx context.Context, playerID string) (*TrackGainResult, error) {
-	raw, err := c.Request(ctx, playerID, []interface{}{"squeezedsp.trackgain"})
+	// (SqueezeDSP fork, 0.1.72.74, Simon 2026-12-05: "The metadata should not be passed if its not gone to the engine"):
+	// the time this engine stops waiting, in Unix ms (LMS and the engine share one clock: the engine asks localhost). The
+	// plugin shows the gain in now playing only when it answers before then, so an answer the engine never took is
+	// never shown.
+	cmd := []interface{}{"squeezedsp.trackgain"}
+	if dl, ok := ctx.Deadline(); ok {
+		cmd = append(cmd, "deadline:"+strconv.FormatInt(dl.UnixMilli(), 10))
+	}
+	raw, err := c.Request(ctx, playerID, cmd)
 	if err != nil {
 		return nil, fmt.Errorf("trackgain query: %w", err)
 	}
@@ -263,18 +257,11 @@ func (c *Client) GetCurrentTrackGain(ctx context.Context, playerID string) (*Tra
 	}
 
 	return &TrackGainResult{
-		URL:           resp.URL,
-		TrackGain:     parseOptionalFloatInterface(resp.TrackGain),
-		TrackPeak:     parseOptionalFloatInterface(resp.TrackPeak),
-		AlbumGain:     parseOptionalFloatInterface(resp.AlbumGain),
-		AlbumPeak:     parseOptionalFloatInterface(resp.AlbumPeak),
-		AlbumMatch:    resp.AlbumMatch == 1,
-		AlbumID:       resp.AlbumID,
-		NextURL:       resp.NextURL,
-		NextTrackGain: parseOptionalFloatInterface(resp.NextTrackGain),
-		NextTrackPeak: parseOptionalFloatInterface(resp.NextTrackPeak),
-		NextAlbumGain: parseOptionalFloatInterface(resp.NextAlbumGain),
-		NextAlbumPeak: parseOptionalFloatInterface(resp.NextAlbumPeak),
-		NextAlbumID:   resp.NextAlbumID,
+		URL:        resp.URL,
+		TrackGain:  parseOptionalFloatInterface(resp.TrackGain),
+		TrackPeak:  parseOptionalFloatInterface(resp.TrackPeak),
+		AlbumGain:  parseOptionalFloatInterface(resp.AlbumGain),
+		AlbumPeak:  parseOptionalFloatInterface(resp.AlbumPeak),
+		AlbumMatch: resp.AlbumMatch == 1,
 	}, nil
 }

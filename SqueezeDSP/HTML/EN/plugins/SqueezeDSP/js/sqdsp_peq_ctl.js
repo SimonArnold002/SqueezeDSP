@@ -377,14 +377,45 @@ function handleFilterTypeChange(radio, bandIndex) {
     LocalChanged('Filters');
 }
 
-function valInputDecimal(myElement) {    
-    var val = parseFloat(myElement.value),
-        min = parseFloat(myElement.min),
-        max = parseFloat(myElement.max);
+// SqueezeDSP fork (0.1.72.74, Simon 2026-12-05: "no box should allow an illeagal entry"; "They need valdating
+// properly"): every number box on this page holds a number inside its range, on its step, as the new page's boxes do
+// (live/sqdsp_live.js clampStep). Anything else (empty, '-', letters, a number too big to read) puts back the value
+// kept for it and changes nothing: no slider move, nothing waiting to save. Returns whether the box holds a new value.
+function holdNumberBox(el) {
+    const raw = el.value;
+    const n = (raw === '' || (el.validity && el.validity.badInput)) ? NaN : Number(raw);
+    if (!isFinite(n)) {
+        el.value = keptNumber(el);
+        return false;
+    }
+    const min = parseFloat(el.min), max = parseFloat(el.max);
+    let v = n;
+    if (isFinite(max) && v > max) v = max;
+    if (isFinite(min) && v < min) v = min;
+    const t = String(el.step || '');
+    const d = t.indexOf('.') < 0 ? 0 : t.length - t.indexOf('.') - 1;
+    const f = Math.pow(10, d);
+    v = Math.round(v * f) / f;
+    el.value = String(v);
+    return true;
+}
 
-    if (val > max) myElement.value = max;
-    if (val < min) myElement.value = min;
-    
+// the value a number box last held: the setting it shows (val_<path>), else the value it was built with, held to its range
+function keptNumber(el) {
+    let cur = SqueezeDSPData.Client;
+    const path = el.id.replace(/^val_/, '').split('.');
+    for (let i = 0; i < path.length && cur != null; i++) cur = cur[path[i]];
+    let v = (cur === '' || cur == null) ? NaN : Number(cur);
+    if (!isFinite(v)) v = Number(el.defaultValue === '' ? NaN : el.defaultValue);
+    if (!isFinite(v)) v = 0;
+    const min = parseFloat(el.min), max = parseFloat(el.max);
+    if (isFinite(max) && v > max) v = max;
+    if (isFinite(min) && v < min) v = min;
+    return String(v);
+}
+
+function valInputDecimal(myElement) {    
+    if (!holdNumberBox(myElement)) return;
     var myElementId = myElement.id;
     var mySliderId = myElementId.replace('val_', '');
     document.getElementById(mySliderId).value = myElement.value;
@@ -392,13 +423,7 @@ function valInputDecimal(myElement) {
 }
 
 function valInputLog(myElement) {
-    var val = parseFloat(myElement.value),
-        min = parseFloat(myElement.min),
-        max = parseFloat(myElement.max);
-
-    if (val > max) myElement.value = max;
-    if (val < min) myElement.value = min;
-    
+    if (!holdNumberBox(myElement)) return;
     var myElementId = myElement.id;
     var mySliderId = myElementId.replace('val_', '');
     document.getElementById(mySliderId).value = log2LinearMapper(myElement.value);
@@ -445,7 +470,10 @@ function convertValue(key, value) {
     const numericKeys = [
         'Frequency', 'Gain', 'Slope', 
         'delay', 'listening_level', 
-        'Preamp', 'Balance', 'Width'
+        'Preamp', 'Balance', 'Width',
+        // SqueezeDSP fork (0.1.72.74): the ReplayGain boxes and FIR Strength are saved as numbers too (as text, an empty
+        // fixed_gain made the engine drop the whole ReplayGain block)
+        'fixed_gain', 'spotify_gain', 'FIRStrength'
     ];
     
     if (numericKeys.includes(key)) {

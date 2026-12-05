@@ -89,8 +89,7 @@ func processor(t *testing.T, mode int, data *LyrionClient.TrackGainResult, url s
 func TestResolveReplayGainCap(t *testing.T) {
 	orb := func() *LyrionClient.TrackGainResult {
 		return &LyrionClient.TrackGainResult{URL: "file:///orb/2.flac", TrackGain: f(0.4), TrackPeak: f(0.5),
-			AlbumGain: f(4.79), AlbumPeak: f(0.851105), AlbumMatch: true, AlbumID: "local:album:2",
-			NextAlbumGain: f(4.79), NextAlbumID: "local:album:2"}
+			AlbumGain: f(4.79), AlbumPeak: f(0.851105), AlbumMatch: true}
 	}
 	albumCap := -20 * math.Log10(0.851105)
 
@@ -100,30 +99,31 @@ func TestResolveReplayGainCap(t *testing.T) {
 	if math.Abs(ap.ReplayGain-albumCap) > 1e-9 {
 		t.Errorf("mode 2 album: %.4f, want the album peak's cap %.4f", ap.ReplayGain, albumCap)
 	}
-	if ap.PreviousAlbumGain == nil || *ap.PreviousAlbumGain != 4.79 {
-		t.Errorf("mode 2: PreviousAlbumGain keeps the album's own gain for matching, got %v", ap.PreviousAlbumGain)
-	}
-	if ap.PreviousTrackGain != ap.ReplayGain {
-		t.Errorf("mode 2: a repeat of the track reuses the capped gain, got %.4f vs %.4f", ap.PreviousTrackGain, ap.ReplayGain)
-	}
 
-	// mode 2, not in sequence: the track gain, under the TRACK peak (+0.4 against a 6.02 dB cap: stays)
+	// mode 3, not in album order: the track gain, under the TRACK peak (+0.4 against a 6.02 dB cap: stays)
 	d := orb()
 	d.AlbumMatch = false
-	d.AlbumID = ""
-	ap = processor(t, 2, d, "file:///orb/2.flac")
+	ap = processor(t, 3, d, "file:///orb/2.flac")
 	ap.ResolveReplayGain()
 	if ap.ReplayGain != 0.4 {
-		t.Errorf("mode 2 track: %.4f, want 0.4 (its own peak leaves room)", ap.ReplayGain)
+		t.Errorf("mode 3 track: %.4f, want 0.4 (its own peak leaves room)", ap.ReplayGain)
 	}
 	d = orb()
 	d.AlbumMatch = false
-	d.AlbumID = ""
+	d.TrackGain = f(9)
+	ap = processor(t, 3, d, "file:///orb/2.flac")
+	ap.ResolveReplayGain()
+	if want := -20 * math.Log10(0.5); math.Abs(ap.ReplayGain-want) > 1e-9 {
+		t.Errorf("mode 3 track +9: %.4f, want the TRACK peak's cap %.4f", ap.ReplayGain, want)
+	}
+	// mode 2 (Album only, LMS's Album mode), not in album order: the album gain still, under the ALBUM peak
+	d = orb()
+	d.AlbumMatch = false
 	d.TrackGain = f(9)
 	ap = processor(t, 2, d, "file:///orb/2.flac")
 	ap.ResolveReplayGain()
-	if want := -20 * math.Log10(0.5); math.Abs(ap.ReplayGain-want) > 1e-9 {
-		t.Errorf("mode 2 track +9: %.4f, want the TRACK peak's cap %.4f", ap.ReplayGain, want)
+	if math.Abs(ap.ReplayGain-albumCap) > 1e-9 {
+		t.Errorf("mode 2 album, not in album order: %.4f, want the album peak's cap %.4f", ap.ReplayGain, albumCap)
 	}
 
 	// mode 1: track gain, track peak
@@ -135,14 +135,11 @@ func TestResolveReplayGainCap(t *testing.T) {
 		t.Errorf("mode 1: %.4f, want the track peak's cap %.4f", ap.ReplayGain, want)
 	}
 
-	// mode 3, album matched with the next track: album peak
+	// mode 3, the album in album order: album peak
 	ap = processor(t, 3, orb(), "file:///orb/2.flac")
 	ap.ResolveReplayGain()
 	if math.Abs(ap.ReplayGain-albumCap) > 1e-9 {
-		t.Errorf("mode 3 album (matched next): %.4f, want %.4f", ap.ReplayGain, albumCap)
-	}
-	if ap.PreviousAlbumGain == nil || *ap.PreviousAlbumGain != 4.79 {
-		t.Errorf("mode 3: PreviousAlbumGain keeps 4.79 so the next track still matches, got %v", ap.PreviousAlbumGain)
+		t.Errorf("mode 3 album (in album order): %.4f, want %.4f", ap.ReplayGain, albumCap)
 	}
 
 	// an album gain with no album peak: the track's own peak caps it, in every album branch
@@ -161,18 +158,7 @@ func TestResolveReplayGainCap(t *testing.T) {
 	ap = processor(t, 3, noAlbumPeak(), "file:///orb/2.flac")
 	ap.ResolveReplayGain()
 	if math.Abs(ap.ReplayGain-trackCap) > 1e-9 {
-		t.Errorf("mode 3 album (matched next), no album peak: %.4f, want %.4f", ap.ReplayGain, trackCap)
-	}
-	d = noAlbumPeak()
-	d.NextAlbumGain = nil
-	ap = processor(t, 3, d, "file:///orb/2.flac")
-	ap.PreviousAlbumGain = f(4.79)
-	ap.ResolveReplayGain()
-	if math.Abs(ap.ReplayGain-trackCap) > 1e-9 {
-		t.Errorf("mode 3 album (matched previous), no album peak: %.4f, want %.4f", ap.ReplayGain, trackCap)
-	}
-	if ap.PreviousAlbumGain == nil || *ap.PreviousAlbumGain != 4.79 {
-		t.Errorf("mode 3, no album peak: PreviousAlbumGain still the album's own 4.79, got %v", ap.PreviousAlbumGain)
+		t.Errorf("mode 3 album (in album order), no album peak: %.4f, want %.4f", ap.ReplayGain, trackCap)
 	}
 	// controls: an album peak is used even where the track's is lower; no peak at all leaves the gain as LMS does
 	d = orb()
@@ -192,7 +178,7 @@ func TestResolveReplayGainCap(t *testing.T) {
 
 	// controls: a cut is never raised, a default or Spotify gain has no peak to answer to
 	dsotm := &LyrionClient.TrackGainResult{URL: "file:///d/1.flac", TrackGain: f(-5), TrackPeak: f(0.98),
-		AlbumGain: f(-6.76), AlbumPeak: f(0.98), AlbumMatch: true, AlbumID: "local:album:1"}
+		AlbumGain: f(-6.76), AlbumPeak: f(0.98), AlbumMatch: true}
 	ap = processor(t, 2, dsotm, "file:///d/1.flac")
 	ap.ResolveReplayGain()
 	if ap.ReplayGain != -6.76 {
