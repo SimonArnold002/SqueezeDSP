@@ -13,6 +13,16 @@ package Plugins::SqueezeDSP::Plugin;
 	#
 	#
 	#
+	0.1.72.76	Fork: all six engines rebuilt from this source (macOS, Windows and ARM had 0.1.72.70's): the same ReplayGain on
+			every platform.
+	0.1.72.75	Fork: now playing reads the engine's answer back as the numbers it sent, so it always shows the gain the
+			engine applies.
+	0.1.72.74	Fork: ReplayGain keeps nothing between streams (the engine's "same track again" file gone, old ones removed at
+			start-up); gains sent to the engine as numbers; now playing shows only a gain the engine took; every number box
+			on the classic page held to its range and step.
+	0.1.72.73	Fork: ReplayGain picks as LMS's: Smart the album gain in album order, else the track gain; Album only the
+			album gain whatever the neighbours; the fixed gain only with no gain; no next-track lookup.
+	0.1.72.72	Fork: now playing shows the ReplayGain SqueezeDSP applies when LMS's own is off (Utils::_showGain).
 	0.1.72.70	Fork: first release. The TIDAL DASH route removed (TIDAL 1.11.0 uses LMS's own DASH); dead code removed,
 			Fox's included; default CD-rate filter Kaiser short intermediate 80%; LMS 8.1 or later.
 	0.1.72.69	Fork: route TIDAL Hi-Res DASH through the DSP when the TIDAL plugin is enabled.
@@ -326,7 +336,7 @@ our (
 
 
 # Revision number
-my $revision = "0.1.72.70";
+my $revision = "0.1.72.76";
 $binversion = "0_2_40";
 use vars qw($VERSION);
 $VERSION = $revision;
@@ -426,7 +436,7 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch([ $thistag . '.deletepreset' ], [ 1, 1, 1, \&Plugins::SqueezeDSP::UI_Functions::deletepresetCommand ]);
     Slim::Control::Request::addDispatch([$thistag . '.clearlog'], [1, 1, 0, \&Plugins::SqueezeDSP::UI_Functions::clearlogCommand]);
 
-	Slim::Control::Request::addDispatch([$thistag . '.trackgain'], [1, 1, 0, \&Plugins::SqueezeDSP::Utils::_trackGainQuery]);
+	Slim::Control::Request::addDispatch([$thistag . '.trackgain'], [1, 1, 1, \&Plugins::SqueezeDSP::Utils::_trackGainQuery]);
     # the SqueezeDSP page's signal path and processing speed (Status.pm), polled while it is open
     Slim::Control::Request::addDispatch([$thistag . '.status'], [1, 1, 0, \&Plugins::SqueezeDSP::Status::statusQuery]);
     # the interface the user prefers: read it, or set it with set:classic / set:new (no player needed)

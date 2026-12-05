@@ -113,9 +113,8 @@ func TestEndHold(t *testing.T) {
 }
 
 // TestGaplessStartGate: the last track's state only for the stream that continues the track which held it; the
-// residual is removed once read; the album's gain carries whatever happens.
+// residual is removed once read.
 func TestGaplessStartGate(t *testing.T) {
-	gain := -3.5
 	for _, v := range []struct {
 		name  string
 		note  string
@@ -130,7 +129,7 @@ func TestGaplessStartGate(t *testing.T) {
 		{"the last track played out", "continues=1\nprev=file:///m/a.flac\n", false, "file:///m/a.flac", false},
 	} {
 		ap, _ := noteProc(t, v.note)
-		res := &DSPResidualsCache{Version: CACHE_VERSION, SampleRate: 352800, NumChannels: 2, Held: v.held, TrackURL: v.url, PreviousAlbumGain: &gain, PreviousAlbumID: "album"}
+		res := &DSPResidualsCache{Version: CACHE_VERSION, SampleRate: 352800, NumChannels: 2, Held: v.held, TrackURL: v.url}
 		if err := ap.saveResiduals(res); err != nil {
 			t.Fatal(err)
 		}
@@ -140,10 +139,6 @@ func TestGaplessStartGate(t *testing.T) {
 		}
 		if _, err := os.Stat(ap.cachePath); !os.IsNotExist(err) {
 			t.Errorf("%s: the residual is still there after the start read it", v.name)
-		}
-		ap.LoadDSPResiduals()
-		if ap.PreviousAlbumGain == nil || *ap.PreviousAlbumGain != gain || ap.PreviousAlbumID != "album" {
-			t.Errorf("%s: the album's gain did not carry", v.name)
 		}
 	}
 	// a residual at another rate or for other channels is no one's

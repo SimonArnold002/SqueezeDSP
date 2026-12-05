@@ -36,6 +36,11 @@ In LMS, **Settings → Manage Plugins**, add this repository under **Additional 
 
 Step by step, and how to use each part: the [wiki](https://github.com/SimonArnold002/SqueezeDSP/wiki).
 
+## Contributors
+
+- **Jonathan Fox** ([Foxenfurter](https://github.com/Foxenfurter)): SqueezeDSP's author: the plugin, its DSP engine and the classic interface, descended from Hugh Pyle's InguzEQ
+- **Simon Arnold** ([SimonArnold002](https://github.com/SimonArnold002)): this fork
+
 ## License
 
 MIT, as Jonathan Fox's original ([LICENSE](LICENSE)).
