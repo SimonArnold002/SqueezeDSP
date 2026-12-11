@@ -1,7 +1,12 @@
 // Lets create the  SqueezeDSPData object
+// the player picked with the page's player buttons (SqueezeDSPSelectPlayer, 0.1.72.77), else the one the page opened with
+var SQDSP_PID = null;
+// the player the settings on the page are (read for it): another one picked, nothing is saved until its own are read, or
+// the last player's would be written over them (SqueezeDSPSaveAll)
+var SQDSP_OWNER = null;
 function getCurrentPlayer()
 {
-   return (playerid);
+   return SQDSP_PID || (playerid);
 }
 
 SqueezeDSPData = {
@@ -328,14 +333,17 @@ function SqueezeDSPPreferNativeOff() {
 
 // Fetch current settings from server
 function SqueezeDSPFetchCurrentSettings(callback) {
+    const asked = getCurrentPlayer();
     new Ajax.Request('/jsonrpc.js', {
         method: 'post',
         postBody: Object.toJSON({
             id: 1,
             method: 'slim.request',
-            params: [getCurrentPlayer(), ['squeezedsp.readclientSettings']]
+            params: [asked, ['squeezedsp.readclientSettings']]
         }),
         onSuccess: (response) => {
+            // another player picked while this was out (the player buttons): its answer is not this page's
+            if (asked !== getCurrentPlayer()) return;
             const data = response.responseText.evalJSON();
             const rawJson = data.result.json;
 
@@ -381,6 +389,7 @@ function SqueezeDSPFetchCurrentSettings(callback) {
 
                 // Deep merge server data over defaults
                 SqueezeDSPData = deepMerge(defaults, serverData);
+                SQDSP_OWNER = asked;
                 SqueezeDSPData.ClientName = data.result.clientName;
 
                 SqueezeDSPData.Revision = data.result.revision || 1;
@@ -413,6 +422,7 @@ function SqueezeDSPFetchCurrentSettings(callback) {
 
 
 function SqueezeDSPFetchPresetSettings(presetFilePath, callback) {
+    const asked = getCurrentPlayer();
     // Only proceed if this is not a programmatic change
     const cleanedPresetFilePath = presetFilePath.replace(/\\/g, '/');
     
@@ -433,15 +443,18 @@ function SqueezeDSPFetchPresetSettings(presetFilePath, callback) {
         postBody: Object.toJSON({
             id: 1, 
             method: 'slim.request', 
-            params: [getCurrentPlayer(), ['squeezedsp.readpresetSettings', 'presetFileName:' + cleanedPresetFilePath]]
+            params: [asked, ['squeezedsp.readpresetSettings', 'presetFileName:' + cleanedPresetFilePath]]
         }),
         onSuccess: (response) => {
+            // another player picked while this was out: its answer is not this page's
+            if (asked !== getCurrentPlayer()) return;
             const data = response.responseText.evalJSON();
             const rawJson = data.result.json;
             
             try {
                 LocalClearSettings();
                 SqueezeDSPData = JSON.parse(rawJson);
+                SQDSP_OWNER = asked;
                 SqueezeDSPData.ClientName = data.result.clientName;
                 SqueezeDSPData.Revision = data.result.revision || 1;
                 SqueezeDSPData = transformLegacyFilters(SqueezeDSPData);
@@ -529,6 +542,8 @@ function LocalSaveField(path) {
 
 // each Save row shown only while something of its own tab waits; its button usable only then
 function LocalRenderSave() {
+    // Material's own close question follows what waits (SqdspAsk.track, sqdsp_init.js)
+    if (typeof SQDSP_NOTE === 'function') SQDSP_NOTE();
     const want = {};
     Object.keys(SQDSP_WAITING).forEach(function (k) { want[SQDSP_WAITING[k]] = true; });
     document.querySelectorAll('.sqdsp-saverow').forEach(function (r) {
@@ -550,7 +565,24 @@ function sqdspNextSave() {
 // The player's settings saved (squeezedsp.saveall). With no client: everything the page shows (a Save, Reset, a preset),
 // so nothing waits after it; with one (LocalSaveField): that. What is sent is taken now. A save that fails puts back what
 // waited and shows "Not saved" with a Save beside Reset (the save then takes everything the page shows).
+// the save's request: the player's whole file, its client settings these
+function sqdspSaveBody(client) {
+    // as it was sent (prototype.js's Object.toJSON, the skin's; JSON.stringify where it is missing)
+    return (typeof Object.toJSON === 'function' ? Object.toJSON : JSON.stringify)({
+        id: 1,
+        method: 'slim.request',
+        params: [getCurrentPlayer(), ['squeezedsp.saveall', 'val:' + JSON.stringify(Object.assign({}, SqueezeDSPData, { Client: client }))]]
+    });
+}
+
 function SqueezeDSPSaveAll(callback, client) {
+    // another player picked, its settings not read yet: what is here is the last one's, never sent as its
+    if (SQDSP_OWNER && SQDSP_OWNER !== getCurrentPlayer()) {
+        SQDSP_WAITING['*'] = 'top';
+        LocalRenderSave();
+        if (typeof callback === 'function') callback(false);
+        return;
+    }
     const full = !client;
     const sent = sqdspClone(client || SqueezeDSPData.Client || {});
     const was = full ? SQDSP_WAITING : {};
@@ -559,11 +591,7 @@ function SqueezeDSPSaveAll(callback, client) {
         SQDSP_STORED = sqdspClone(sent);
         LocalRenderSave();
     }
-    const body = Object.toJSON({
-        id: 1,
-        method: 'slim.request',
-        params: [getCurrentPlayer(), ['squeezedsp.saveall', 'val:' + JSON.stringify(Object.assign({}, SqueezeDSPData, { Client: sent }))]]
-    });
+    const body = sqdspSaveBody(sent);
     function failed() {
         Object.keys(was).forEach(function (k) { if (!(k in SQDSP_WAITING)) SQDSP_WAITING[k] = was[k]; });
         SQDSP_WAITING['*'] = 'top';
@@ -609,11 +637,14 @@ function SqueezeDSPSaveAll(callback, client) {
 }
 
 
+// asked first, the page's own question (sqdspAsk)
 function importWavFile(file, callbackLog = console.log, callbackRefresh = "") {
-    if (!confirm('Import Filter Impulse Response file:\n' + file.name)) {
-        return;
-    }
-    
+    sqdspAsk((SQDSP_L.wavAsk || 'Import the filter impulse response file:') + '\n' + file.name,
+        [['load', SQDSP_L.load || 'Load'], ['cancel', SQDSP_L.cancel || 'Cancel']]).then(function (v) {
+        if (v === 'load') LocalImportWav(file, callbackLog, callbackRefresh);
+    });
+}
+function LocalImportWav(file, callbackLog, callbackRefresh) {
     callbackLog('Importing: ' + file.name);
    
     const reader = new FileReader();

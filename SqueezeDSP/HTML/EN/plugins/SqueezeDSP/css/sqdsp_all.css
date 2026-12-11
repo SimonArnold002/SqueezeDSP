@@ -51,7 +51,6 @@ html, body {
 body {
   font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
   font-size: 10pt;
-  max-width: 100%;
   overflow-x: hidden;
   margin: 0 auto;
   padding: 10px;
@@ -472,24 +471,6 @@ input[type="button"] {
   font-size: 10pt;
 }
 
-.minibutton {
-  background-color: #d32f2f;
-  width: 28px;
-  border: none;
-  border-radius: 6px;
-  color: white;
-  padding: 3px 3px;
-  text-align: center;
-  text-decoration: none;
-  display: inline-block;
-  font-size: 14px;
-  margin: 2px 2px;
-  transition-duration: 0.4s;
-  cursor: pointer;
-}
-
-
-
 .button-amber {
   background-color: goldenrod !important;
   color: GhostWhite !important;
@@ -716,7 +697,6 @@ input[type="button"] {
   background: #27408B;
   color: ghostwhite;
   border-color: royalblue;
-  font-weight: 600;
   box-shadow: 0 2px 4px rgba(39, 64, 139, 0.4);
   transform: translateY(-1px);
 }
@@ -740,42 +720,8 @@ input[type="button"] {
   z-index: 2;
 }
 
-/* Filter type tooltip */
-.filter-type-container .tooltiptext {
-  visibility: hidden;
-  width: 300px;
-  background-color: #1e1e1e !important;
-  color: #f0f0f0 !important;
-  text-align: center;
-  border: 2px solid #64b5f6 !important;
-  border-radius: 20px;
-  padding: 15px;
-  opacity: 0.95;
-  z-index: 100;
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 10px;
-  pointer-events: none;
-}
-
-.filter-type-container:hover .tooltiptext {
-  visibility: visible;
-  opacity: 1;
-  font-size: 16px;
-}
-
-.filter-type-container .tooltiptext::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  border-width: 10px;
-  border-style: solid;
-  border-color: #64b5f6 transparent transparent transparent !important;
-}
+/* every help text (a .tooltiptext): read by the help box both pages share (js/sqdsp_tip.js), never shown itself */
+.tooltiptext { display: none; }
 
 /* Alt group — grayscale (slope type selectors) */
 .filter-group-alt {
@@ -818,7 +764,6 @@ input[type="button"] {
   background: #555;
   color: white;
   border-color: #555;
-  font-weight: 600;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
   transform: translateY(-1px);
 }
@@ -855,45 +800,10 @@ input[type="button"] {
   cursor: pointer;
 }
 
-.tooltip .tooltiptext {
-  visibility: hidden;
-  width: 300px;
-  background-color: #1e1e1e !important;
-  color: #f0f0f0 !important;
-  text-align: center;
-  border: 2px solid #64b5f6 !important;
-  border-radius: 20px;
-  left: 30px;
-  top: 10%;
-  padding: 15%;
-  margin: 5px 5px 15px 5px;
-  opacity: 0.95;
-  z-index: 20;
-  position: absolute;
-}
 
-.tooltip:hover .tooltiptext {
-  visibility: visible;
-  font-size: 16px;
-}
 
-.tooltip-row {
-  display: flex;
-  justify-content: space-between;
-}
 
-.tooltip-label {
-  text-align: left;
-  font-weight: bold;
-  padding-right: 10px;
-  padding-left: 10px;
-}
 
-.tooltip-value {
-  text-align: right;
-  padding-right: 10px;
-  flex-grow: 1;
-}
 
 
 /* =============================================================
@@ -927,46 +837,9 @@ input[type="button"] {
   cursor: pointer;
 }
 
-.led-container .tooltiptext {
-  visibility: hidden;
-  width: 300px;
-  background-color: #1e1e1e !important;
-  color: #f0f0f0 !important;
-  text-align: center;
-  border: 2px solid #64b5f6 !important;
-  border-radius: 20px;
-  padding: 15px;
-  opacity: 0.95;
-  z-index: 100;
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 10px;
-  pointer-events: none;
-}
 
-.led-container .tooltiptext,
-.led-container .tooltiptext * {
-  color: #f0f0f0 !important;
-}
 
-.led-container .tooltiptext::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  border-width: 10px;
-  border-style: solid;
-  border-color: #64b5f6 transparent transparent transparent !important;
-}
 
-.led-container:hover .tooltiptext {
-  visibility: visible;
-  opacity: 1;
-  font-size: 16px;
-}
 
 /* Peak LEDs */
 .peak {
@@ -1083,7 +956,6 @@ input[type="button"] {
 #peqContainer {
   height: auto;
   max-height: 400px;
-  width: calc(100% + 15px) !important;
   overflow-y: auto !important;
   overflow-x: hidden;
   padding-right: 0px;
@@ -1217,12 +1089,9 @@ input[type="button"] {
   .rowSuffix  { width: auto; min-width: 70px; }
   .rowBody    { width: 65%; }
 
-  .button   { padding: 2px 1px; font-size: 12px; width: 65px; text-align: center; }
-  .OutputVal { width: 65px; font-size: 12px; padding: 1px 2px; }
+  .button   { text-align: center; }
   .peak      { width: 20px; font-size: 14px; }
 
-  .filter-group .filter-type,
-  .filter-group-alt .filter-type { padding: 4px 5px; font-size: 10px; }
 }
 
 
@@ -1328,9 +1197,8 @@ input[type="button"] {
   .rowBody   { width: 55% !important; min-width: 180px !important; }
   .rowSuffix { min-width: 45px; }
 
-  .button    { padding: 1px; font-size: 9px; width: 55px; }
+  .button    { padding: 1px; width: 55px; }
   .OutputVal { width: 55px; font-size: 9px; }
-  .minibutton { width: 24px; padding: 2px; font-size: 9px; }
 
   .table-container td,
   .table-container th { padding: 3px 2px; }
@@ -1403,17 +1271,9 @@ input[type="button"] {
 
 .sqdsp-wide { padding: 6px 4px !important; }
 
-.filter-group.sqdsp-choice {
-  flex-wrap: wrap;
-  gap: 6px;
-  width: auto;
-}
-
 .filter-group.sqdsp-choice .filter-type {
   flex: 0 0 auto;
   font-size: 12px;
-  padding: 5px 12px;
-  white-space: nowrap;
   line-height: 1.4;
 }
 
@@ -1426,16 +1286,12 @@ input[type="button"] {
 .filter-group input[type="radio"]::before,
 .filter-group-alt input[type="radio"]::before { content: none; }
 
-/* a tooltip wraps whatever its row does (a section header keeps its title on one line) */
-.tooltip .tooltiptext { white-space: normal; }
-
 /* tablet and phone: undo the shrinking of the size steps above, buttons wrap instead */
 @media (max-width: 768px) {
   body { font-size: 10pt; }
   Label, Output, .infoTitle { font-size: 10pt; }
 
   .button { font-size: 12px; width: auto; min-width: 60px; padding: 3px 8px; }
-  .minibutton { width: auto; min-width: 26px; font-size: 12px; }
   .OutputVal { width: 70px; font-size: 12px; padding: 2px 4px; }
   .sqdsp-select, .sqdsp-edit { font-size: 12px; padding: 3px 6px; }
 
@@ -1495,50 +1351,25 @@ input[type="button"] {
   #peqContainer .table-container tr:first-child,
   #peqContainer .table-container tr:first-child:hover { background-color: transparent !important; }
 
-  /* a hidden tooltip still takes room and pushes the page sideways: none until shown */
-  .tooltip .tooltiptext,
-  .filter-type-container .tooltiptext { display: none; max-width: calc(100vw - 64px); box-sizing: border-box; }
-  .tooltip:hover .tooltiptext,
-  .filter-type-container:hover .tooltiptext { display: block; }
 }
 
-/* the clipping lamps' boxes (Simon 2026-11-26, "yes fix it", twice). Each box under its own lamp, from just left of it
-   rightwards, its arrow near its left end pointing up at the lamp: above it, as Fox had it, the ~186 px box started past
-   the page's top (the Clipping row sits ~170 px down) and its first line was cut off; centred on its lamp, the first
-   lamps' started past the page's left side below ~830 px */
-#hdr_clipping .led-container .tooltiptext { bottom: auto; top: 100%; margin-bottom: 0; margin-top: 10px; left: -20px; transform: none; }
-#hdr_clipping .led-container .tooltiptext::after { top: auto; bottom: 100%; left: 32px; border-color: transparent transparent #64b5f6 transparent !important; }
-/* on a phone or a narrow window (the page slid sideways): each 334 px box, centred on its lamp and laid out while hidden,
-   reached past both edges (the first lamps' cut off at the left, the last ones' widening the page): none until shown,
-   then under the Clipping row and as wide as it, whatever the fonts (Material sets its own); no arrow (it would point
-   at the row, not the lamp) */
-@media (max-width: 768px) {
-  #hdr_clipping { position: relative; }
-  #hdr_clipping .rowBody,
-  #hdr_clipping .led-container { position: static; }
-  #hdr_clipping .led-container .tooltiptext { display: none; left: 0; right: 0; top: 100%; bottom: auto; width: auto; transform: none;
-                                              margin: 2px 0 0; box-sizing: border-box; }
-  #hdr_clipping .led-container:hover .tooltiptext { display: block; }
-  #hdr_clipping .led-container .tooltiptext::after { display: none; }
-}
-
-/* The tabs (Simon 2026-11-03, the SqueezeDSP page's): the page's own choice buttons in one row that wraps, one pane
-   shown; a group inside a pane (Resampler; Decoder, Encoder); a choice the converter overrides while it is on (dimmed,
+/* The tabs (Simon 2026-11-03, the SqueezeDSP page's), one dropdown (Simon 2026-12-10: "selector menus for player and DSP
+   rows", "purely for classic for both"), and the player's: Load preset's list, its width; a long name cut short, never
+   wrapped. A group inside a pane (Resampler; Decoder, Encoder); a choice the converter overrides while it is on (dimmed,
    its note still readable); what the DSP drives while the DSP is off (dimmed, still editable) */
-.filter-group.sqdsp-tabs { flex-wrap: wrap; row-gap: 6px; }
-.filter-group.sqdsp-tabs .filter-type { min-width: 4.8em; justify-content: center; box-sizing: border-box; }
-@media (max-width: 560px) {
-  /* on a phone in even columns; three, not the SqueezeDSP page's four: Material sets every font here to its own size
-     (!important), at which Convolution does not fit a quarter of a phone */
-  .filter-group.sqdsp-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 4px; width: 100%; }
-  .filter-group.sqdsp-tabs .filter-type-container { min-width: 0; }
-  .filter-group.sqdsp-tabs .filter-type { width: 100%; min-width: 0; padding: 5px 2px; white-space: nowrap; }
-}
-.sqdsp-grp { opacity: 0.65; font-size: 0.85em; }
+.sqdsp-tabpick > .custom-select-container, .sqdsp-tabpick > select {
+  width: min(240px, 100%) !important; max-width: none; min-width: 0; box-sizing: border-box; }
+.sqdsp-tabpick > .custom-select-container > select { width: 100% !important; }
+.sqdsp-tabpick .custom-select-opener { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sqdsp-tabpick .custom-select-option { overflow-wrap: anywhere; }
 tr.sqdsp-group td { padding-top: 10px; padding-bottom: 2px; }
 tr.sqdsp-overridden > td.rowTitle, tr.sqdsp-overridden > td.rowBody { opacity: 0.55; }
-.sqdsp-pane.sqdsp-dimmed > *:not(.sqdsp-dspoff):not(.section-body-table) { opacity: 0.6; }
-.sqdsp-pane.sqdsp-dimmed > .section-body-table:not(.sqdsp-dspoff) tr:not(.sqdsp-dspoff) { opacity: 0.6; }
+/* an open dropdown in a dimmed row: undimmed while open, as opacity would keep its list under the rows below */
+tr.sqdsp-overridden > td.rowBody:has(.custom-select-container.is-open) { opacity: 1; }
+/* DSP off (Simon 2026-12-10: "If the DSP is off nothing should show other than the message DSP is off for this player. same
+   for all the menus"): a DSP tab shows its note alone (sqdsp_core.js LocalSetupDspOff marks the note's table) */
+.sqdsp-pane.sqdsp-off > :not(.sqdsp-offhost) { display: none !important; }
+.sqdsp-pane.sqdsp-off > .sqdsp-offhost:not(.sqdsp-dspoff) tr:not(.sqdsp-dspoff) { display: none !important; }
 #control_ExactLength.sqdsp-dimmed > td { opacity: 0.6; }
 /* a choice this player cannot take (the reason on its title): faded and inert, as on the SqueezeDSP page */
 .filter-group .filter-type:has(input[type="radio"]:disabled) { opacity: 0.4; cursor: default; }
@@ -1570,8 +1401,597 @@ td.sqdsp-savecell .sqdsp-unsaved { margin-right: 10px; }
 
 /* the support links under everything, as on the SqueezeDSP page (index.html .sqdsp-support; Simon 2026-11-26): plain links,
    never over the controls */
-.sqdsp-support { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 14px 0 10px 0; }
+.sqdsp-support { display: flex; gap: 8px; }
 .sqdsp-supportlink { padding: 6px 14px; border: 1px solid rgba(128, 128, 128, 0.45); border-radius: 4px; color: RoyalBlue;
                      font-size: 0.92em; text-decoration: none; }
 .sqdsp-supportlink:hover, .sqdsp-supportlink:focus-visible { text-decoration: underline; }
 @media (prefers-color-scheme: dark) { .sqdsp-supportlink { color: #82b1ff; } }
+
+/* no animation while the page loads and Material dresses it (0.1.72.77; sqdsp_utils.js, the first script, sets the class
+   and takes it off two frames after the load): what Material changes at its load is never seen moving */
+html.sqdsp-hold *, html.sqdsp-hold *::before, html.sqdsp-hold *::after { transition: none !important; }
+/* hidden until drawn whole (sqdsp_utils.js sqdspDrawn): loaded and dressed, the settings drawn, the player list come */
+html.sqdsp-wait body { visibility: hidden; }
+
+/* the switches' row on every device (0.1.72.77; sqdsp_core.js LocalPlaceSwitches sets .sqdsp-swrow; Simon 2026-12-10:
+   "on mobile and portrait tablet" too): DSP, Exact length and Debug side by side, each its label then its switch; Save, when a save failed,
+   on its own line under them */
+.table-container.sqdsp-swrow > tbody { display: flex; flex-wrap: wrap; align-items: center; column-gap: 28px;
+  background-color: var(--header-bg); border-radius: var(--border-radius); }
+.table-container.sqdsp-swrow > tbody:hover { background-color: var(--hover-bg); }
+/* one bar, not a strip per switch; the page's TR { height: 12px } is a floor in a table but a fixed height here */
+.table-container.sqdsp-swrow > tbody > tr, .table-container.sqdsp-swrow > tbody > tr:hover { height: auto; background-color: transparent !important; }
+.table-container.sqdsp-swrow > tbody > tr.row-header { display: flex; align-items: center; flex: 0 0 auto; }
+.table-container.sqdsp-swrow > tbody > tr.row-header > td.rowTitle { width: auto; padding-right: 10px; white-space: nowrap; }
+.table-container.sqdsp-swrow > tbody > tr.row-header > td.rowBody { width: auto; }
+.table-container.sqdsp-swrow > tbody > tr.row-header > td.rowSuffix { display: none; }
+.table-container.sqdsp-swrow > tbody > tr.sqdsp-saverow { flex: 1 1 100%; }
+
+/* the top bar on one line (0.1.72.77, Simon 2026-12-09: "Too much wasted space above and below version"): New View at
+   the left, the info icon and Reset at the right; no player's name or id (the Player choice names it) */
+.sqdsp-topbar { display: flex; justify-content: space-between; gap: 8px; }
+.sqdsp-topbar > span { float: none !important; align-items: center !important; }
+
+/* Clear Log under Reset (Simon 2026-12-09: "move clear log so its lines up underneath reset"): both at the rows' right
+   end; on a phone the DSP row's empty end cell no longer holds Reset in from it */
+#hdr_clipping > td.rowSuffix { text-align: right; }
+@media (max-width: 600px) { #control_Bypass > td.rowSuffix:empty { display: none; } #control_Bypass .checkbox-row { width: 100%; } }
+
+/* one right edge (Simon 2026-12-10: "move Add on PEQ so it also lines under the other buttons on the the right and any more
+   that we have missed. Also all the value boxes so the end should line up with the end of the buttons on the right"):
+   wherever the rows are a table (wider than a phone), a row's end cell holds its button or value box at the row's end,
+   under Reset and Clear Log; the PEQ bands as wide as the other rows (they were 15px wider, their X and boxes past the
+   edge) */
+@media (min-width: 601px) {
+  .table-container td.rowSuffix { text-align: right; }
+}
+/* and on a phone too: there the 15px pushed the page past the window on the PEQ tab, so it slid sideways */
+#peqContainer { width: 100% !important; }
+
+/* a pressed choice button as wide as when it was not (Simon 2026-12-10: "widht is changing with different DSP buttons being
+   pressed"): its bold was a heavier font (600 over 500), so the pressed one grew and every button after it moved; the same
+   weight now, the bold drawn as a shadow that takes no room (tabs, players, every choice row) */
+.filter-group .filter-type:has(input[type="radio"]:checked),
+.filter-group-alt .filter-type:has(input[type="radio"]:checked) {
+  font-weight: 500;
+  text-shadow: 0 0 0.6px currentColor, 0 0 0.6px currentColor;
+}
+
+/* the page as wide whether it scrolls or not (Simon 2026-12-10: "press any selector switch its still doing it"): in
+   Material the page's scrollbar came and went as a press or a tab made it taller or shorter than the window, and with it
+   10px of width, every row shifting sideways. scrollbar-gutter: stable and overflow-y: scroll were measured NOT to keep
+   that room in Material's frame, so the page is always as narrow as with its scrollbar (sqdsp_utils.js measures it into
+   --sqdsp-sb: 0 where scrollbars float over the page) */
+html { width: calc(100vw - var(--sqdsp-sb, 0px)); }
+
+/* in Material, no room for LMS's page header (Simon 2026-12-09: "Too much wasted space above and below version"): its box
+   (pageheader.html #topGraphicBox: the page's long name, Home / SqueezeDSP) draws nothing in Material's dialog but took
+   22px above the version; Material's title bar names the page. LMS's own skins keep it (no msk- class on their body) */
+body.msk-is-touch #topGraphicBox, body.msk-is-non-touch #topGraphicBox { display: none; }
+
+/* New View where the rows' labels start (as the version was, Simon 2026-12-10: "lines up witth the rest on the left"): a
+   label's text sits its cell's padding (4px, a phone's 6px) and its own 10px in from the row's edge */
+.sqdsp-topbar .sqdsp-topleft { padding-left: 14px; }
+@media (max-width: 600px) { .sqdsp-topbar .sqdsp-topleft { padding-left: 16px; } }
+
+/* the help box (the player's address, a tab's help, every label's help): js/sqdsp_tip.js, shared with the new page */
+#sqdsp-tabs, #sqdsp-players { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* a value box as wide as the buttons in the column above it (Simon 2026-12-10: "shrink the value boxes down so they are same
+   size as the buttons they are under ensure they still line up with the buttons on the rigtt"): the buttons' 85px
+   (.sqdsp-click), their own width at 768px and under; still at the column's right end (above) */
+@media (min-width: 769px) { .table-container td.rowSuffix .OutputVal { width: 85px; } }
+
+/* the preset name box as wide as the preset list, and Delete beside the list (Simon 2026-12-10: "Preset name box shrink so
+   its same size as load preset drop down", Delete "next to presets"): one width for both, as Material's list followed its
+   longest name; Delete the size of the other buttons */
+.sqdsp-presetpick { display: flex; align-items: center; gap: 8px; }
+#edt_NewPreset { flex: 0 0 auto; width: min(240px, calc(100% - 144px)) !important; max-width: none; min-width: 0; box-sizing: border-box; }
+/* (240px, or on a narrow row what is left beside Load and Delete: 64px each (Delete is 63) and two 8px gaps; both boxes in equal cells,
+   so equal; Load and Delete beside the list, Save beside the name box, Simon 2026-12-10) */
+.sqdsp-presetpick > button { flex: 0 0 auto; margin: 0; min-width: 64px; }
+
+.sqdsp-topbar button { margin-top: 0; margin-bottom: 0; }
+
+/* the page centred, as wide as the new page's (Simon 2026-12-10: "reduce the wasted space to the right and make it centre
+   orianted like the web view ... I mean centere the whole page"): 900px of content in the middle wider than a phone; the
+   rows keep their layout inside it (nothing narrower than it was on a 900px window) */
+/* (2026-12-10, Simon: "classic and web are still very different sizes on the width"): THE SQUEEZEDSP PAGE'S COLUMN EXACTLY,
+   at every width: 900px at most, centred, clamp(12px, 1.6vw, 20px) from each side (sqdsp_live.css body / .wrap), where LMS's
+   settings frame gave 920px less its 10px padding and #homeMenu's 16px margins (868px, measured in Material at 1280) */
+body { max-width: none !important; margin-left: 0 !important; margin-right: 0 !important; box-sizing: border-box;
+       padding-left: clamp(12px, 1.6vw, 20px) !important; padding-right: clamp(12px, 1.6vw, 20px) !important; }
+#homeMenu { max-width: 900px; margin-left: auto !important; margin-right: auto !important; }
+
+/* Import Filters in one row (Simon 2026-12-10: "the import filters box doesnt need to be so large"): the drop text, "-or-"
+   and the file button side by side, centred, the box's padding and type as the rows' */
+@media (min-width: 601px) {
+  #FileDrop { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px;
+              padding: 10px 12px; font-size: 13px; font-weight: normal; }
+  #FileDrop br { display: none; }
+  #FileDrop > label.button { margin: 0; }
+  #FileDrop #LastFile:not(:empty) { flex-basis: 100%; text-align: center; }
+}
+
+/* the support links pinned to the window's foot, on every tab (Simon 2026-12-10: "should be on the page footer so they
+   alway appear there", then "Pinned, always on screen"); the page keeps their room below its last control, so they never
+   cover one (2026-11-26: never over the controls). That room is on the box that holds them (in Material the page's content
+   overflows a body only a few px tall, so the body's own padding came before the content, not after it) */
+:root { --sqdsp-foot: 44px; }
+:has(> .sqdsp-support) { padding-bottom: calc(var(--sqdsp-foot) + 8px) !important; }
+.sqdsp-support { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; height: var(--sqdsp-foot); margin: 0;
+                 box-sizing: border-box; padding: 0 10px; justify-content: center; align-items: center; flex-wrap: nowrap;
+                 background: var(--background-color, #212121); border-top: 1px solid rgba(128, 128, 128, 0.35); }
+.sqdsp-support .sqdsp-supportlink { padding: 5px 12px; white-space: nowrap; }
+@media (max-width: 420px) {
+  .sqdsp-support { gap: 6px; padding: 0 6px; }
+  .sqdsp-support .sqdsp-supportlink { padding: 4px 8px; font-size: 12px; }
+}
+
+/* SqueezeDSP fork (0.1.72.77, Simon 2026-12-10: "buttons look to extend futher than the text"): the buttons inside the
+   text's edges on every layout. The player's and the tabs' dropdowns start where the labels' text starts; the top bar's
+   last button ends where Reset and the value boxes end (New interface was 4px past, 20px on a phone, where the rows keep
+   a 14px right padding). */
+.sqdsp-tabpick { margin-left: 10px; }
+.sqdsp-topbar { box-sizing: border-box; padding-right: 6px; }
+/* ... and on a phone, where a row's controls sit on their own line under its label, they start where the label's text
+   starts: the control cells take the label's 16px (they had 6px), the choice buttons lose their 5px nudge (left: 5px)
+   and the sliders their 2px margin; the player's and tabs' dropdowns then need no margin of their own */
+@media (max-width: 600px) {
+  .table-container td.rowBody, .table-container td.Slide { padding-left: 16px !important; }
+  .table-container td.rowBody .filter-type { left: 0 !important; }
+  .table-container td.Slide input[type=range] { margin-left: 0 !important; }
+  .sqdsp-tabpick { margin-left: 0; }
+}
+/* a label that wraps ("Processing speed" on a tablet, "Filter, 44.1/48 kHz" on a desktop) keeps every line at the text's
+   edge: its 10px padding was an inline span's, which only the first line took */
+@media (min-width: 601px) { td.rowTitle > .infoTitle { display: inline-block; } }
+/* Spotify Gain's sub-label (.rowSubTitle, right-aligned in a 15% column): on a tablet the column is too narrow and its
+   text ran left of the others; on a phone it had 10px for the labels' 16px. Up to 1024px it starts at the text's edge. */
+@media (max-width: 1024px) {
+  .table-container tr .rowSubTitle { text-align: left !important; padding-left: 16px !important; width: auto; white-space: nowrap; }
+}
+@media (min-width: 601px) and (max-width: 1024px) { .table-container tr .rowSubTitle { padding-left: 16px !important; } }
+
+/* New View at the left, the info icon and Reset at the right (Simon 2026-12-10: "Move the interface button to be on the
+   left ... Reset moves to the right. We have the material info icon to show the wiki this replaces the ?") */
+.sqdsp-topbar .sqdsp-topleft { display: flex; gap: 16px; flex: 0 0 auto; }   /* the info icon a clear 19px from the view button */
+.sqdsp-topbar .sqdsp-topright { gap: 8px !important; }
+.sqdsp-topbar #btn_ClearAll { flex: 0 0 auto; }
+/* the icon as Material draws its own: no box, Material's text colour (--text-color, its classic-skin style), a round
+   highlight under the pointer */
+.sqdsp-topbar .sqdsp-info { display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; margin: 0; border: 0; background: transparent; color: var(--text-color, #eee); cursor: pointer; opacity: 0.8; }
+.sqdsp-topbar .sqdsp-info:hover, .sqdsp-topbar .sqdsp-info:focus-visible { background: rgba(128, 128, 128, 0.2); opacity: 1; }
+
+/* the switches' row on a phone (Simon 2026-12-10: "on mobile and portrait tablet" too): three labels beside their switches
+   need ~500px, so each label sits over its own switch, the three spread across the row's width */
+@media (max-width: 560px) {
+  .table-container.sqdsp-swrow > tbody { justify-content: space-between; column-gap: 8px; padding: 4px 8px 4px 0; box-sizing: border-box; }
+  .table-container.sqdsp-swrow > tbody > tr.row-header { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; width: auto; }
+  .table-container.sqdsp-swrow > tbody > tr.row-header > td.rowTitle { padding-right: 0; }
+  .table-container.sqdsp-swrow > tbody > tr.row-header > td.rowBody { padding-top: 2px; padding-right: 0; }
+  /* each switch under its label's text (Fox's Label { left: 5px } off), Debug's ending where Clear Log does (8px in) */
+  .table-container.sqdsp-swrow > tbody > tr.row-header label.Toggle { left: 0; }
+  #control_Bypass .checkbox-row { width: auto; }
+}
+
+/* a PEQ band's type: buttons, and on a phone a dropdown (Simon 2026-12-10: "on both views on mobie lets have a dropdown
+   selector for the PEQ type they dont fit on mobile and looks messy"; sqdsp_peq_ctl.js) */
+#peqContainer .sqdsp-peqtype { display: none; }
+@media (max-width: 600px) {
+  #peqContainer .filter-group-alt { display: none; }
+  #peqContainer .sqdsp-peqtype { display: block; width: 100%; }
+  #peqContainer .sqdsp-peqtype > .custom-select-container, #peqContainer .sqdsp-peqtype select { width: 100% !important; }
+}
+
+/* Crossfeed's five, no label (Simon 2026-12-10: "Crossfield still has header and the buttons should be able to fit on one
+   row?"): from the labels' text edge; on a phone (sqdsp-even) across the row to Clear Log's end */
+.table-container td.rowBody.sqdsp-xfrow { padding: 6px 8px 6px 9px !important; }
+@media (max-width: 600px) { .table-container td.rowBody.sqdsp-xfrow { padding-left: 16px !important; padding-right: 8px !important; } }
+/* the skin's dropdown lists (sqdsp_utils.js custom-select:open, which places an open one on the window, under or above its
+   box): over everything, the pinned support links (z-index 50) included; its z-index 1 let a band's number boxes show
+   through it */
+.custom-select-container.is-open { z-index: 1000; }
+.custom-select-container.is-open .custom-select-panel { z-index: 1000; }
+/* a row of buttons as a dropdown on a phone, the buttons hidden (Simon 2026-12-10: Crossfeed, "on mobile it needs a
+   selector like PEQ not buttons as they are not working"; DSD's integrator and low-pass), as a PEQ band's type
+   (sqdsp_core.js LocalPhoneSelects) */
+.sqdsp-phonesel { display: none; }
+@media (max-width: 600px) {
+  .filter-group:has(+ .sqdsp-phonesel) { display: none !important; }
+  .sqdsp-phonesel { display: block; width: 100%; }
+  .sqdsp-phonesel > .custom-select-container, .sqdsp-phonesel select { width: 100% !important; }
+}
+
+
+/* the Signal tab (Simon 2026-12-10): now playing as the SqueezeDSP page shows it, the title bold, the rest dimmed; a path
+   row's value wraps under its label on a phone as any row's does */
+#sig_np .sqdsp-np-state, #sig_np .sqdsp-np-artist { opacity: 0.7; }
+#sig_np .sqdsp-np-title { font-weight: 600; }
+#sig_np span:empty { display: none; }
+/* the track at the rows' text edge: a label's cell padding (4px) and its .infoTitle's 10px; a phone's rowBody already is */
+@media (min-width: 601px) { #sig_np > td { padding-left: 16px !important; } }   /* (16: the one inset, below) */
+td.sqdsp-sigv { overflow-wrap: anywhere; }
+
+/* the page's own question outside Material (sqdspAsk, sqdsp_utils.js; inside Material's dialog Material's own is used),
+   as the SqueezeDSP page's (.askbox): over the page, the page's own colour under a light tint, its text kept as written */
+.sqdsp-askback { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center;
+  padding: 16px; background: rgba(0, 0, 0, 0.5); }
+.sqdsp-askbox { max-width: min(460px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column;
+  padding: 18px 20px; border-radius: var(--border-radius, 8px); background-color: #2d2d2d; color: var(--text-color, inherit);
+  background-image: linear-gradient(rgba(128, 128, 128, 0.14), rgba(128, 128, 128, 0.14));
+  box-shadow: var(--menu-dlg-shadow, 0 8px 24px rgba(0, 0, 0, 0.45)); }
+.sqdsp-askmsg { margin: 0 0 16px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; min-height: 0; }
+.sqdsp-askbtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; flex: 0 0 auto; }
+.sqdsp-askbtns .button { margin: 0; }
+
+/* a touch screen: no scrollbar drawn or kept room for (Simon 2026-12-10: "check both views for rendering width as they are
+   not the same"): a phone's own floats over the page, but Material's scrollbar style in the frame can take 10px from the
+   page's width; touch scrolling is unchanged. The same on both pages, so both are 12px from each side. */
+@media (pointer: coarse) {
+  ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+  html { scrollbar-width: none; }
+}
+
+/* DSD's Modulator on a phone (Simon 2026-12-10: "move the filter guide on DSD to after the header for Modulator and ensure
+   the buttons match in size to DSP Rate underneath"): the filter guide on the label's line, after it; the buttons then take
+   the row's whole width as DSP rate's do */
+@media (max-width: 600px) {
+  /* (every row with a filter guide, one way: DSD's Modulator and SRC's filters, Simon 2026-12-10 "same on SRC on
+     mobile"; a filter's dropdown then the row's whole width, as DSD's Low-pass) */
+  .table-container tr:has(> td.rowSuffix .sqdsp-guide) > td.rowTitle { flex: 0 1 auto; order: 0; }
+  .table-container tr:has(> td.rowSuffix .sqdsp-guide) > td.rowSuffix { order: 1; padding-top: 8px; padding-left: 10px; }
+  .table-container tr:has(> td.rowSuffix .sqdsp-guide) > td.rowBody { order: 2; flex: 1 0 100%; padding-right: 8px; }
+  .table-container td.rowBody > .custom-select-container:has(> select.sqdsp-filter),
+  .table-container td.rowBody > select.sqdsp-filter { width: 100% !important; max-width: none; box-sizing: border-box; }
+  /* every row's controls end where Clear Log does (Simon 2026-12-10: "Ensure all text lines up to the edges"): an empty
+     end cell takes no room (it kept DSP rate, Gain and the other button rows 10px short of it) */
+  .table-container tr > td.rowSuffix:empty { display: none; }
+  .table-container tr > td.rowBody:has(+ td.rowSuffix:empty) { padding-right: 8px; }
+}
+
+/* every row's text from the one edge (Simon 2026-12-10: "DSD on classic not all text lines up", "same on SRC on mobile"):
+   a group's heading in a whole-width cell (DSD's Decoder and Encoder) where the labels' text starts (their .infoTitle's own
+   10px; on a phone the cells already line up). SRC's DSD rows lost their 28px indent (index.html), and every row of choice
+   buttons shares its width in equal buttons on a phone (sqdsp-even: Convert to, Target rate, DSD rate, Output too). */
+@media (min-width: 601px) { td.sqdsp-wide > .sqdsp-grp { display: inline-block; padding-left: 10px; } }
+/* every control from the one column at every width, as on a phone (Simon 2026-12-10: "not all text lines up"): Fox's
+   Label { left: 5px } nudge off the choice buttons and switches in a control cell, and the sliders' 2px margin
+   (measured at 1280: dropdowns 332, buttons and switches 337, sliders 334) */
+.table-container td.rowBody .filter-type, .table-container td.rowBody label.Toggle { left: 0 !important; }
+.table-container td.Slide input[type=range] { margin-left: 0 !important; }
+/* a tab's switch (ReplayGain, Loudness) from the column too: its hidden checkbox took the group's 4px gap before it */
+.sqdsp-pane .checkbox-group { gap: 0; }
+/* Crossfeed's buttons from the labels' text edge wider than a phone, where the 5px nudge had put them */
+@media (min-width: 601px) { .table-container td.rowBody.sqdsp-xfrow #crossfeed-selector { margin-left: 10px; } }   /* (the cell's 6px + 10: the one inset) */
+/* a phone's row of equal buttons on one line each (Simon 2026-12-10: "the DSD rates should be same size and fit across"):
+   Max rate's "No limit" and "768 kHz" wrapped to two lines, its buttons 52px tall beside the others' 33px */
+@media (max-width: 600px) {
+  .filter-group.sqdsp-even .filter-type, .filter-group.sqdsp-even .filter-type span { white-space: nowrap !important; word-break: normal; }
+  .filter-group.sqdsp-even .filter-type { overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* ONE INSET, BOTH PAGES (Simon 2026-12-10: "They still do not match width switching between them its clearly obvious"):
+   the labels' text, New View, and every row's right end (Clear Log, Reset, the last controls) 16px in from each side of
+   the content box, as on the SqueezeDSP page, at every width (t/browser/landmarks_match.py). Measured before: 14px left and
+   6px right wider than a phone (a cell's 4px + a label's 10px; the last cell's 4px + a button's 2px margin), 16px left and
+   22px right on a phone (the table's 14px right padding + the cell's 6px + 2px). */
+@media (min-width: 601px) {
+  .table-container tr > td:first-child:not(.rowSubTitle) { padding-left: 6px !important; }
+  .table-container tr > td:last-child { padding-right: 16px !important; }   /* (16: the buttons lost their 2px margin, Small size) */
+  .sqdsp-topbar .sqdsp-topleft { padding-left: 16px; }
+  .sqdsp-topbar { padding-right: 16px !important; }
+}
+@media (max-width: 600px) {
+  .table-container { padding-right: 8px !important; }
+  .sqdsp-topbar { padding-right: 16px !important; }
+}
+/* a tab's Save row (DSP, PEQ...) ending where Clear Log does, 16px in wider than a phone (it ended 6px in) */
+@media (min-width: 601px) { div.sqdsp-saverow { box-sizing: border-box; } }
+/* THE SWITCHES IN THE SAME PLACES ON BOTH PAGES wider than a phone (Simon 2026-12-10: "Yes match those"; the classic
+   page's spacing, "DSP" on both): from the labels' text edge DSP at 0 (its switch at 52), Exact length at 200 (302),
+   Debug at 395 (452); each label a fixed width (40, 90, 45px) and 12px to its switch, so the text's own width on either
+   page moves nothing (t/browser/landmarks_match.py). Measured before: classic DSP (Off/On) 0 / 102, Exact 200 / 297,
+   Debug 395 / 452; the SqueezeDSP page 0 / 38, 110 / 199, 271 / 323. */
+@media (min-width: 601px) {
+  .table-container.sqdsp-swrow > tbody { column-gap: 0 !important; }
+  .table-container.sqdsp-swrow > tbody > tr.row-header { flex: 0 0 auto; }
+  #control_Bypass { width: 200px; } #control_ExactLength { width: 195px; }
+  .table-container.sqdsp-swrow > tbody > tr.row-header > td.rowTitle { box-sizing: border-box; padding-right: 0 !important; white-space: nowrap; }
+  #control_Bypass > td.rowTitle { width: 68px !important; }       /* 6 + 10 + 40 + 12 */
+  #control_ExactLength > td.rowTitle { width: 118px !important; } /* 6 + 10 + 90 + 12 */
+  #control_DebugLog > td.rowTitle { width: 73px !important; }     /* 6 + 10 + 45 + 12 */
+  .table-container.sqdsp-swrow > tbody > tr.row-header > td.rowBody { padding-left: 0 !important; }
+}
+/* ... and on a phone (label over switch, DSP at the left, Debug ending where Clear Log does): each a fixed width (DSP 44,
+   Exact length 92, Debug 44px, a label wider than its switch running past it), so Exact length sits in the same place on
+   both pages (measured: 154 here, 157 there, from the label's own width) */
+@media (max-width: 600px) {
+  /* (the labels' 16px on the row, not in each switch's cells, so Debug ends at the row's text end) */
+  .table-container.sqdsp-swrow > tbody { padding: 4px 8px 4px 16px !important; box-sizing: border-box; }
+  .table-container.sqdsp-swrow > tbody > tr.row-header > td { padding-left: 0 !important; padding-right: 0 !important; }
+  .table-container.sqdsp-swrow > tbody > tr.row-header .infoTitle { padding-left: 0 !important; }
+  .table-container.sqdsp-swrow > tbody > tr.row-header { flex: 0 0 auto; overflow: visible; }
+  #control_Bypass, #control_DebugLog { width: 44px !important; } #control_ExactLength { width: 92px !important; }
+  .table-container.sqdsp-swrow > tbody > tr.row-header > td { overflow: visible; white-space: nowrap; }
+}
+
+/* the preset name box's list (js/sqdsp_combo.js), in the skin's dropdown look (its custom-select classes): no arrow
+   drawn on the list itself (Material's skin puts one on every .custom-select-container), the box as wide as before */
+.sqdsp-combo-pop.custom-select-container { background-image: none !important; background-color: transparent !important; border: 0 !important; }
+.sqdsp-presetpick > .sqdsp-combo { flex: 0 0 auto; width: min(var(--sqdsp-drop-w), calc(100% - 216px)); }
+/* one row for presets (Simon 2026-12-10: "use the one menu to load delete and save"): the name box, Load, Delete, Save;
+   on a phone the box the row's whole width, the three buttons sharing the line under it */
+.sqdsp-presetpick { flex-wrap: wrap; }
+.sqdsp-presetpick > button:disabled { opacity: 0.45; cursor: default; }
+@media (max-width: 600px) {
+  .sqdsp-presetpick > .sqdsp-combo { flex: 1 0 100%; width: 100%; }
+  .sqdsp-presetpick > button { min-width: 0; }
+}
+.sqdsp-presetpick > .sqdsp-combo > #edt_NewPreset { width: 100% !important; }
+/* the one preset row from the labels' edge to Clear Log's end, as every row (its whole-width cell has no label's 10px) */
+@media (min-width: 601px) { #control_Preset > td { padding-left: 16px !important; padding-right: 16px !important; } }
+@media (max-width: 600px) { #control_Preset > td { padding-right: 8px !important; } }
+
+/* ONE VERTICAL LAYOUT, BOTH PAGES: THE SQUEEZEDSP PAGE'S CARDS (Simon 2026-12-10: "The views still do not line up between
+   web and classic", "Web's cards"; t/browser/vertical_match.py). Measured before (desktop, from the top): classic's
+   switches row 44, Clipping 82, DSP Engine 131, tabs 163, the tab 210; the SqueezeDSP page's cards 58, 144, its heading
+   214, tabs 236, the tab 289. Now: the page 12px from the top, the top bar 34px with 32px buttons; the switches, Clipping
+   and the tab each a card (a 1px border, 8px corners, the page's popup colour), 12px apart, as tall as the other page's;
+   DSP Engine its small heading; the tabs' dropdown where the tab row is. */
+body { padding-top: 12px !important; }
+#homeMenu, .settingSection { margin-top: 0 !important; padding-top: 0 !important; }
+.sqdsp-topbar { min-height: 34px; align-items: flex-start !important; margin-bottom: 12px !important; }
+table.table-container.sqdsp-swrow, .sqdsp-pane {
+  border: 0 !important; box-shadow: inset 0 0 0 1px var(--list-item-border-color, rgba(128, 128, 128, 0.25)) !important; border-radius: 8px;
+  border-collapse: separate !important; background: var(--popup-background-color, rgba(128, 128, 128, 0.08)) !important;
+  margin-bottom: 12px !important; overflow: hidden; }
+table.table-container.sqdsp-swrow > tbody, table.table-container.sqdsp-swrow > tbody > tr,
+.sqdsp-pane > table.table-container > tbody, .sqdsp-pane > table.table-container > tbody > tr { background: transparent !important; }
+/* the switches' card 74px tall (100 on a phone), its row in the middle (the cards' edge an inset line, taking no room:
+   a 1px border moved every row's text 1px in) */
+table.table-container.sqdsp-swrow > tbody { min-height: 74px; align-items: center !important; }
+@media (max-width: 600px) { table.table-container.sqdsp-swrow > tbody { min-height: 100px; } }
+/* Clipping's card 58px tall, its row in the middle */
+table.table-container:has(#hdr_clipping) { border: 0 !important; box-shadow: inset 0 0 0 1px var(--list-item-border-color, rgba(128, 128, 128, 0.25)) !important;
+  border-radius: 8px; border-collapse: separate !important; background: var(--popup-background-color, rgba(128, 128, 128, 0.08)) !important;
+  margin-bottom: 12px !important; overflow: hidden; }
+table.table-container:has(#hdr_clipping) > tbody, #hdr_clipping { background: transparent !important; }
+#hdr_clipping { height: 68px; }   /* (a table row's height is its least; the other page's card with its 34px Clear Log) */
+#hdr_clipping > td { vertical-align: middle; }
+/* DSP Engine: the other page's heading (small capitals, dimmed), no card */
+#tbl_engine, #tbl_engine > tbody, #tbl_engine tr, #tbl_engine td { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+#tbl_engine { margin-bottom: 4px !important; }   /* (4px at every width since its line is a whole 18px) */
+#tbl_engine td { padding-top: 0 !important; padding-bottom: 0 !important; height: 18px; }
+#tbl_engine .infoTitle { text-transform: uppercase; font-size: 0.82em; font-weight: 600; letter-spacing: 0.06em; opacity: 0.6; }
+/* the tabs' dropdown in the tab row's place: no card, 12px above the tab's card */
+#tbl_tabs, #tbl_tabs > tbody, #tbl_tabs tr, #tbl_tabs td { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+#tbl_tabs { margin-bottom: 12px !important; }
+/* (a card's rows with no spacing round them: a table's own 2px border-spacing made each card 4px taller) */
+table.table-container.sqdsp-swrow, table.table-container:has(#hdr_clipping), .sqdsp-pane > table.table-container { border-spacing: 0 !important; }
+table.table-container.sqdsp-swrow > tbody { padding-top: 0 !important; padding-bottom: 0 !important; }
+/* the tab's first row as far into its card as the other page's (16px card padding + its row's 8px) */
+/* (the tab's card is its pane, holding all its tables, PEQ's bands too, and filling the page (SqdspFill min-height): a
+   table made taller than its content stretched every row; its first row 16px + its own 8px in, as the other page's) */
+.sqdsp-pane { box-sizing: border-box; padding: 17px 0 16px !important; }
+.sqdsp-pane > table.table-container { background: transparent !important; box-shadow: none !important; border-radius: 0 !important;
+  margin: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; overflow: visible !important; }
+/* (a card's table keeps no side padding wider than a phone: its separate borders made the tables' 14px right padding count,
+   ending Clear Log 15px short) */
+@media (min-width: 601px) {
+  table.table-container.sqdsp-swrow, table.table-container:has(#hdr_clipping), .sqdsp-pane > table.table-container { padding-left: 0 !important; padding-right: 0 !important; }
+}
+/* the last track's verdict before the LEDs, the SqueezeDSP page's dot colours */
+.sqdsp-clipstatus { display: inline-flex; align-items: center; gap: 8px; margin-right: 12px; font-weight: 600; }
+.sqdsp-clipstatus:empty { display: none; }
+.sqdsp-clipdot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+.sqdsp-clipdot.ok { background: #81c784; } .sqdsp-clipdot.high { background: #ffb74d; } .sqdsp-clipdot.clip { background: #ef5350; }
+.sqdsp-clipdot.bitlow { background: rgba(255, 255, 255, 0.55); } .sqdsp-clipdot.low { background: rgba(255, 255, 255, 0.3); }
+#hdr_clipping .checkbox-row { flex-wrap: wrap; row-gap: 6px; }
+/* inside a card the skin's own cell colours go (they drew darker boxes round each label and switch) */
+table.table-container.sqdsp-swrow td, table.table-container:has(#hdr_clipping) td, .sqdsp-pane > table.table-container td { background: transparent !important; }
+/* Clipping as the SqueezeDSP page lays it out: wider than a phone the verdict and the LEDs on one line; on a phone the label
+   at the left, the verdict (wrapping) over the LEDs in the middle, Clear Log at the right, the LEDs sharing the middle's
+   width; the card as tall as the other page's (116px on a phone, measured) */
+@media (min-width: 601px) { #hdr_clipping .checkbox-row { flex-wrap: nowrap !important; } #hdr_clipping .sqdsp-clipstatus { white-space: nowrap; } }
+@media (max-width: 600px) {
+  #hdr_clipping { flex-wrap: nowrap !important; align-items: center !important; min-height: 138px; height: auto; }
+  #hdr_clipping > td.rowTitle { flex: 0 0 auto !important; align-self: flex-start; padding-top: 18px !important; }
+  #hdr_clipping > td.rowBody { flex: 1 1 auto !important; min-width: 0 !important; padding-left: 12px !important; }
+  #hdr_clipping > td.rowSuffix { flex: 0 0 auto !important; display: block !important; }
+  #hdr_clipping .checkbox-row { flex-direction: column; align-items: flex-start !important; width: 100% !important; }
+  #hdr_clipping .sqdsp-clipstatus { align-items: flex-start; flex-direction: column; gap: 6px; margin-right: 0; }
+  #hdr_clipping #logSummary { display: flex; width: 100%; gap: 3px; }
+  #hdr_clipping #logSummary .led-container { flex: 1 1 0; min-width: 0; }
+  #hdr_clipping #logSummary .peak { width: 100% !important; min-width: 0 !important; }
+}
+
+/* TWO BUTTON SIZES, BOTH PAGES (Simon 2026-12-10: "We need to ensure we only have two sizes of buttons and the rows use that
+   size not mixed, work out ones that will work for phone"): Small 106 x 34px (three across a phone's row: 3 x 106 + 2 x 8 =
+   its 334px) and Wide 163 x 34px (two across); the same sizes on every screen. The top bar's view button and Reset and
+   Clipping's Clear Log are Small; the info icon 32px round as the other page's, in the bar's middle. (Measured before:
+   New View 86 x 32 against 104 x 32, Reset 46 x 32 against 65 x 34, Clear Log 85 x 27 against 75 x 24, the icon 28 x 24.) */
+:root { --sqdsp-btn-s: 106px; --sqdsp-btn-w: 163px; --sqdsp-btn-h: 34px; }
+.sqdsp-topbar #btn_NewInterface, .sqdsp-topbar #btn_ClearAll, [name=btn_ClearLog] {
+  width: var(--sqdsp-btn-s) !important; height: var(--sqdsp-btn-h) !important; min-width: 0 !important; box-sizing: border-box !important;
+  padding: 0 8px !important; margin: 0 !important; display: inline-flex !important; align-items: center; justify-content: center; white-space: nowrap; }
+.sqdsp-topbar .sqdsp-info { width: 32px !important; height: 32px !important; border-radius: 50% !important; align-self: center; }
+.sqdsp-topbar .sqdsp-info svg { width: 24px !important; height: 24px !important; }
+.sqdsp-topbar .sqdsp-topleft, .sqdsp-topbar .sqdsp-topright { align-items: center !important; }
+@media (max-width: 600px) { #hdr_clipping > td.rowSuffix { padding-right: 8px !important; } }   /* Clear Log at the rows' end */
+@media (max-width: 600px) { #tbl_engine { margin-bottom: 4px !important; } }   /* (a phone 4px, a desktop 3px: measured against the other page) */
+
+/* THE TABS AS A ROW wider than a phone, as the SqueezeDSP page's (its .tabs / .tab / .tabmore, the same sizes: the row from
+   the box's edge, 4px above, a tab 9px 14px of padding at 0.92em, the chosen one in Material's accent and underlined, a 1px
+   line under the row); the dropdown on a phone (LocalTabRow) */
+.sqdsp-tabwrap { position: relative; display: none; }
+.sqdsp-tabrow { display: flex; gap: 2px; margin: 4px 0 0; border-bottom: 1px solid color-mix(in srgb, var(--text-color, #fff) 12%, transparent);
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.sqdsp-tabrow::-webkit-scrollbar { display: none; }
+.sqdsp-tab { flex: 0 0 auto; padding: 9px 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; border-radius: 0;
+  color: color-mix(in srgb, var(--text-color, #fff) 60%, transparent); font: inherit; cursor: pointer;
+  white-space: nowrap; text-align: center; margin: 0; min-width: 0; height: auto; box-shadow: none; }
+.sqdsp-tab[aria-selected="true"] { color: var(--accent-color, #82b1ff); border-bottom-color: var(--accent-color, #82b1ff); }
+.sqdsp-tab:focus-visible { outline: 2px solid var(--accent-color, #82b1ff); outline-offset: -2px; }
+.sqdsp-tabwrap .tabmore { display: none; position: absolute; bottom: 1px; width: 40px; padding: 0; border: 0; cursor: pointer;
+  align-items: center; z-index: 2; color: var(--text-color, #fff); }
+.sqdsp-tabwrap .tabmore.l { left: 0; justify-content: flex-start; background: linear-gradient(to right, var(--background-color, #212121) 45%, transparent); }
+.sqdsp-tabwrap .tabmore.r { right: 0; justify-content: flex-end; background: linear-gradient(to left, var(--background-color, #212121) 45%, transparent); }
+.sqdsp-tabwrap.more-l > .tabmore.l, .sqdsp-tabwrap.more-r > .tabmore.r { display: flex; }
+@media (min-width: 601px) {
+  .sqdsp-tabwrap { display: block; }
+  #sqdsp-tabs { display: none !important; }
+  #tbl_tabs td { padding-left: 0 !important; padding-right: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+}
+/* (the tabs' text exactly the other page's: its 0.92em of Material's size, 1.45 line, Roboto, regular, no letter spacing;
+   the classic skin's button style made each tab 2px taller and 3-6px wider; the row at the box's top) */
+.sqdsp-tabrow { margin-top: 0 !important; }
+.sqdsp-tab { font-family: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important; font-weight: 400 !important;
+  font-size: calc(var(--std-font-size, 15px) * 0.92) !important; letter-spacing: normal !important;
+  text-transform: none !important; text-shadow: none !important; }
+.sqdsp-tabwrap .tabmore { top: 0; }
+/* the choice rows: two sizes, one per row, 8px apart, on every screen (two choices Wide, three or more Small; LocalChoiceRows
+   marks the two-choice rows and gives a phone a dropdown for more than three) */
+.filter-group.sqdsp-choice { display: inline-flex !important; flex-wrap: nowrap !important; gap: 8px !important; width: auto !important; }
+.filter-group.sqdsp-choice .filter-type-container { flex: 0 0 auto !important; width: var(--sqdsp-btn-s) !important; min-width: 0 !important; }
+.filter-group.sqdsp-choice.sqdsp-two .filter-type-container { width: var(--sqdsp-btn-w) !important; }
+.filter-group.sqdsp-choice .filter-type { width: 100% !important; height: var(--sqdsp-btn-h) !important; min-width: 0 !important;
+  padding: 0 6px !important; box-sizing: border-box !important; justify-content: center; white-space: nowrap !important;
+  overflow: hidden; text-overflow: ellipsis; }
+/* the page's action buttons (Load, Delete, Save, Add, a tab's Save ...) Small */
+.sqdsp-pane button.sqdsp-click.button, .sqdsp-saverow button.sqdsp-click.button, #sqdsp-native-off {
+  width: var(--sqdsp-btn-s) !important; height: var(--sqdsp-btn-h) !important; min-width: 0 !important; padding: 0 6px !important;
+  box-sizing: border-box !important; margin: 0 !important; display: inline-flex !important; align-items: center; justify-content: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto !important; }
+@media (max-width: 600px) { .sqdsp-presetpick > button { flex: 0 0 auto !important; } }
+/* (on a phone a row with its dropdown shows the dropdown alone: the rule above had brought its buttons back) */
+@media (max-width: 600px) { .filter-group.sqdsp-choice:has(+ .sqdsp-phonesel) { display: none !important; } }
+
+/* a phone narrower than 390px (2026-12-11, Simon's yes: three 106px buttons ran 14px past the card at 360px): a row's
+   buttons share its width, as the SqueezeDSP page's */
+@media (max-width: 389px) {
+  .filter-group.sqdsp-choice { display: flex !important; width: 100% !important; }
+  .filter-group.sqdsp-choice .filter-type-container, .filter-group.sqdsp-choice.sqdsp-two .filter-type-container { flex: 1 1 0 !important; width: auto !important; }
+  .sqdsp-pane .sqdsp-presetpick > button.sqdsp-click.button { flex: 1 1 0 !important; width: auto !important; }
+}
+
+/* ONE ROW SPEC, BOTH PAGES (Simon 2026-12-10: "It just not consistent in its looks"): inside a tab's card each row 8px above
+   and below its content with a 1px line between rows (none over the first, nor after a group's heading), a group's heading
+   (Decoder, Encoder) small and dimmed 14px below the row before, as the SqueezeDSP page's .ctl / .grp */
+.sqdsp-pane > table.table-container > tbody > tr > td { padding-top: 8px !important; padding-bottom: 8px !important; }
+/* (the line between rows an inset line over 1px more padding, not a border: a table's borders came out in half pixels, the
+   first and last rows 50.5px, the rows between half a pixel off) */
+.sqdsp-pane > table.table-container > tbody > tr:not([style*="none"]):has(> td:not(:empty)) ~ tr > td {
+  border-top: 0 !important; padding-top: 9px !important; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text-color, #fff) 12%, transparent) !important; }
+.sqdsp-pane > table.table-container > tbody > tr:has(.sqdsp-grp) > td,
+.sqdsp-pane > table.table-container > tbody > tr:has(.sqdsp-grp) + tr > td { border-top: 0 !important; box-shadow: none !important; }
+.sqdsp-pane > table.table-container > tbody > tr:has(.sqdsp-grp) + tr > td { padding-top: 8px !important; }
+.sqdsp-grp { font-size: 0.82em !important; opacity: 0.6 !important; }
+/* (a row as tall as its content and its 8px: the button rows and dropdowns stood on the text's line, which added room above
+   them, 71px rows for 34px buttons; and a table's empty spacer row takes no room) */
+.sqdsp-pane .filter-group.sqdsp-choice, .sqdsp-pane td > .custom-select-container, .sqdsp-pane td > .sqdsp-phonesel,
+.sqdsp-pane td > select, .sqdsp-pane td > input, .sqdsp-pane td > .checkbox-row { vertical-align: top !important; }
+.sqdsp-pane > table.table-container > tbody > tr:not(:has(> td:not(:empty))) { display: none !important; }
+/* a dropdown in a row as tall as a button (34px), on both pages */
+.sqdsp-pane td .custom-select-container { height: var(--sqdsp-btn-h); box-sizing: border-box; }
+.sqdsp-pane td .custom-select-opener { height: var(--sqdsp-btn-h); box-sizing: border-box; display: flex !important; align-items: center; }
+/* on a phone 12px from a row's label to its controls (4 under + 8 over) */
+@media (max-width: 600px) { .sqdsp-pane > table.table-container > tbody > tr > td.rowTitle { padding-bottom: 4px !important; } }
+/* (a number box as tall as a button, its 4px margins gone) */
+.sqdsp-pane .OutputVal { height: var(--sqdsp-btn-h) !important; box-sizing: border-box !important; margin-top: 0 !important; margin-bottom: 0 !important; vertical-align: middle; }
+
+/* WHOLE-PIXEL LINES, BOTH PAGES (the two pages rounded 1.45 x 15px = 21.75 differently: rows drifted 1-2px apart down a tab):
+   a row's label 22px, a tab 20px, the DSP Engine heading and a group's heading 18px */
+.sqdsp-pane td.rowTitle, .sqdsp-pane td.rowTitle .infoTitle { line-height: 22px !important; }
+.sqdsp-tab { line-height: 20px !important; }
+#tbl_engine .infoTitle, #tbl_engine td, .sqdsp-grp { line-height: 18px !important; }
+/* (a row exactly 34px of content + its 8px + 8px, as the other page's (a table rounded half-pixels into its rows: rows drifted
+   1px apart); on a phone, where a row's cells stack, the line between rows over its first cell only: it was over each) */
+@media (min-width: 601px) { .sqdsp-pane > table.table-container > tbody > tr:not(:has(.sqdsp-grp)) > td { height: 34px; box-sizing: content-box; } }
+@media (max-width: 600px) { .sqdsp-pane > table.table-container > tbody > tr > td:not(:first-child) { box-shadow: none !important; padding-top: 8px !important; } }
+/* (a label lined up by its top as the controls are: on the text's line a span label made its row half a pixel taller) */
+.sqdsp-pane td.rowTitle > *, .sqdsp-pane td.rowTitle .tooltip > * { vertical-align: top !important; }
+/* (as specific as the line rule above, so they hold: a group's heading 14px over, 2px under, no line; the row after it no
+   line; on a phone the controls' cell no line and its 8px) */
+.sqdsp-pane > table.table-container > tbody > tr:not([style*="none"]):has(> td:not(:empty)) ~ tr:has(.sqdsp-grp) > td,
+.sqdsp-pane > table.table-container > tbody > tr:has(.sqdsp-grp) > td { padding-top: 14px !important; padding-bottom: 2px !important; box-shadow: none !important; }
+.sqdsp-pane > table.table-container > tbody > tr:not([style*="none"]):has(> td:not(:empty)) ~ tr:has(.sqdsp-grp) + tr > td { padding-top: 8px !important; box-shadow: none !important; }
+@media (max-width: 600px) {
+  .sqdsp-pane > table.table-container > tbody > tr:not([style*="none"]):has(> td:not(:empty)) ~ tr > td:not(:first-child) { padding-top: 8px !important; box-shadow: none !important; }
+}
+/* (a phone's filter guide on its label's line exactly as tall as the label's cell; a slider 34px as a button, its old
+   padding and nudges gone, so its row is a button row's height) */
+@media (max-width: 600px) {
+  .sqdsp-pane > table.table-container > tbody > tr:has(> td.rowSuffix .sqdsp-guide) > td.rowSuffix { padding-bottom: 4px !important; line-height: 22px !important; }
+}
+.sqdsp-pane td.Slide input[type=range] { height: var(--sqdsp-btn-h) !important; padding-top: 0 !important; padding-bottom: 0 !important;
+  margin-top: 0 !important; margin-bottom: 0 !important; top: 0 !important; vertical-align: top !important; box-sizing: border-box; }
+/* (the row right after a group's heading has no line and its 8px, even when the heading is the card's first row; Crossfeed's
+   row its 8px under too) */
+.sqdsp-pane > table.table-container > tbody > tr:has(.sqdsp-grp):has(> td:not(:empty)) + tr:not([style*="none"]) > td { padding-top: 8px !important; box-shadow: none !important; }
+#control_Crossfeed > td { padding-bottom: 8px !important; }
+@media (min-width: 601px) { #hdr_clipping > td.rowTitle .infoTitle { line-height: 22px; } }
+@media (max-width: 600px) { .sqdsp-pane td.rowSuffix { padding-right: 8px !important; } }   /* (a row end button at Clear Log's end on a phone: the buttons lost their 2px margin) */
+/* a value box as wide as a Small button and ending where Clear Log does (it was 85px, 2px short); a tab's Save row too */
+.sqdsp-pane .OutputVal { width: var(--sqdsp-btn-s) !important; margin-left: 0 !important; margin-right: 0 !important; left: 0 !important; }
+@media (min-width: 601px) { div.sqdsp-saverow { padding-right: 16px !important; } }
+
+/* A TABLET HELD UPRIGHT (2026-12-11 review, measured in Material at 680, 768 and 820px): the value boxes ran past the
+   screen's right edge at 768px and under (their column was 94px for a 106px box and its 20px), and the last clipping lamps
+   lay under Clear. The column holds its box; the lamps share what room the row has, never wider than they were. */
+@media (min-width: 601px) and (max-width: 819px) {
+  .sqdsp-pane .table-container td.rowSuffix, #hdr_clipping > td.rowSuffix { width: 126px !important; min-width: 126px !important; max-width: none !important; box-sizing: border-box; }
+}
+@media (min-width: 601px) {
+  #hdr_clipping .sqdsp-clipstatus { flex: 0 0 auto; }
+  #hdr_clipping #logSummary { flex: 0 1 288px; min-width: 0; }
+  #hdr_clipping #logSummary .led-container { flex: 1 1 0; min-width: 0; max-width: 27px; }
+  #hdr_clipping #logSummary .peak { width: 100% !important; min-width: 0 !important; box-sizing: border-box; }
+}
+
+/* THE TOP TWO CARDS COMPACT WIDER THAN A PHONE (Simon 2026-12-10: "Top two Grey boxes are too big on desktop/landscape your
+   wasting space at the top we need to be able to fit at least 1 band of peq on the screen like the orginal does"): the
+   switches' and Clipping's cards 52px each, their rows in the middle (they were 74 and 68), as the other page's; the PEQ
+   graph the window's 24%, 200 to 300px (it was 300), as the other page's: on a 1280 x 800 screen the graph and one band
+   fit above the support links on both pages */
+@media (min-width: 601px) {
+  table.table-container.sqdsp-swrow > tbody { min-height: 52px !important; }
+  #hdr_clipping { height: 52px !important; }
+  #hdr_clipping > td, #hdr_clipping > td.rowTitle { vertical-align: middle !important; padding-top: 0 !important; padding-bottom: 0 !important; }
+  #peqGraphContainer { height: clamp(200px, 24vh, 300px) !important; min-height: 200px !important; }   /* (200: the plotter's least) */
+}
+
+/* THE FILE BUTTON SMALL, AS THE OTHER PAGE'S (Simon 2026-12-10: "text in the load filter box is truncated"; it was a 185px
+   label, the other page's a Small button cutting "Choose REW or WAV File"): both "Choose file", Small */
+#FileDrop > label[for=filePicker] { width: var(--sqdsp-btn-s) !important; height: var(--sqdsp-btn-h) !important; min-width: 0 !important;
+  box-sizing: border-box !important; padding: 0 8px !important; display: inline-flex !important; align-items: center;
+  justify-content: center; white-space: nowrap; vertical-align: middle; }
+
+/* ONE DROPDOWN SIZE ON A DEVICE, BOTH PAGES (Simon 2026-12-11: "inconsistencies on size of the dropdown menus across the app
+   ... on the same device they are all the same size"; t/browser/dropdown_sizes.py). Measured before: the preset name box
+   24px tall (29 on a phone), the tabs' dropdown 32 on a phone, the rest 34; on a computer the filters and the FIR file 250
+   wide (Material's skin gives every dressed list a 250px minimum, mods.css 949), the tabs, player and preset 240; on a
+   phone the tabs' 240, the FIR file 250, a PEQ band's type 157, the rest the row's width. Now every dropdown 34px tall
+   (a button's height); 290px wide on a tablet or a computer (every filter's name whole; Simon's pick over 240); on a phone the row's width, a PEQ band's type on its own line
+   under the band's name and Remove. The other page: sqdsp_live.css, the same sizes. */
+:root { --sqdsp-drop-w: 290px; }
+.custom-select-container:not(.sqdsp-combo-pop), select.sqdsp-select,
+.sqdsp-presetpick > .sqdsp-combo, .sqdsp-presetpick > .sqdsp-combo > #edt_NewPreset { height: var(--sqdsp-btn-h) !important; box-sizing: border-box !important; }
+.custom-select-container:not(.sqdsp-combo-pop) > .custom-select-opener { height: var(--sqdsp-btn-h); box-sizing: border-box;
+  display: flex !important; align-items: center; }
+@media (min-width: 601px) {
+  .custom-select-container:not(.sqdsp-combo-pop), select.sqdsp-select,
+  .sqdsp-tabpick > .custom-select-container, .sqdsp-tabpick > select { width: var(--sqdsp-drop-w) !important; min-width: 0 !important; max-width: 100%; }
+  .custom-select-container:not(.sqdsp-combo-pop) > select.sqdsp-select { width: 100% !important; }
+}
+@media (max-width: 600px) {
+  .custom-select-container:not(.sqdsp-combo-pop), select.sqdsp-select,
+  .sqdsp-tabpick > .custom-select-container, .sqdsp-tabpick > select { width: 100% !important; min-width: 0 !important; max-width: none; }
+  .sqdsp-tabpick { width: 100%; }
+  /* (ending where Clear Log and the other dropdowns end: their cells keep 8px on the right, these two 6) */
+  td:has(> .sqdsp-tabpick), #peqContainer .table-container tr:first-child .rowBody { padding-right: 8px !important; }
+  #peqContainer .table-container tr:first-child .rowTitle { flex: 1 1 auto; }
+  #peqContainer .table-container tr:first-child .rowSuffix { order: 2; }
+  #peqContainer .table-container tr:first-child .rowBody { order: 3; flex: 1 0 100%; }
+}

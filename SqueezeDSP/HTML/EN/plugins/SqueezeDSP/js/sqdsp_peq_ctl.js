@@ -48,11 +48,6 @@ function updateTextConstants() {
     ];
 }
 
-const minQ = 0.1;
-const maxQ = 20;
-const minSlope = 0.05;
-const maxSlope = 1.2;
-
 function createDefaultFilter() {
     return {
         FilterType: 'peak',
@@ -63,55 +58,8 @@ function createDefaultFilter() {
     };
 }
 
-function slopeToQ(slope) {
-    slope = Math.max(minSlope, Math.min(maxSlope, slope));
-    const position = (slope - minSlope) / (maxSlope - minSlope);
-    return roundTo(minQ + position * (maxQ - minQ),1);
-}
-        
-function qToSlope(Q) {
-    Q = Math.max(minQ, Math.min(maxQ, Q));
-    const position = (Q - minQ) / (maxQ - minQ);
-    return roundTo(minSlope + position * (maxSlope - minSlope),2);
-}
-
-function roundTo(value, digits) {
-    const factor = 10 ** digits;
-    return Math.round(value * factor) / factor;
-}
-
 function roundToNearest(numIn, roundto = 5) {
     return Math.round(numIn / roundto) * roundto;
-}
-
-function BuildFilterType(ContainerName, selectedFilterType="peak") {
-    let htmlString = '';
-    let container = document.getElementById(ContainerName);
-    
-    filterTypes.forEach(type => {
-        htmlString += `
-        <div class="filter-type-container">
-            <label class="filter-type">
-                <input type="radio" name="new_PEQ.filtertype" value="${type.value}"
-                       ${type.value === selectedFilterType ? 'checked' : ''}>
-                <span class="full-label">${type.label}</span>
-                <span class="abbr-label">${type.abbr}</span>
-            </label>
-            <span class="tooltiptext">${type.tooltip}</span>
-        </div>`;
-    });
-    
-    container.innerHTML = htmlString;	
-}
-
-function getSelectedFilterType() {
-    const radioGroup = document.getElementsByName('new_PEQ.filtertype');
-    for (const radio of radioGroup) {
-        if (radio.checked) {
-            return radio.value;
-        }
-    }
-    return "peak";
 }
 
 function LocalbuildPEQ(filters, labeltype) {
@@ -160,10 +108,19 @@ function LocalbuildPEQ(filters, labeltype) {
                                 </div>
                             `).join('')}
                         </div>
+                        <!-- a phone: the type as a dropdown, the buttons hidden (Simon 2026-12-10: "on both views on mobie
+                             lets have a dropdown selector for the PEQ type they dont fit on mobile and looks messy";
+                             sqdsp_all.css); the types' help is PEQ Bands' -->
+                        <div class="sqdsp-peqtype"><select class="sqdsp-select" id="${labeltype}.${bandIndex}.typesel"
+                                aria-label="Band ${bandIndex + 1}"
+                                onchange="handleFilterTypeChange(this, ${bandIndex}); updateFilterGraphFromControl(this)">
+                            ${filterTypes.map(type => `<option value="${type.value}" ${filterType === type.value ? 'selected' : ''}>${type.label}</option>`).join('')}
+                        </select></div>
                     </TD>
                     <TD class="rowSuffix" style="text-align: right;">
-                        <button class="sqdsp-click minibutton button-red text-button" 
-                                onclick="deleteFilterByIndex(${bandIndex});">X</button>
+                        <button class="sqdsp-click button button-red" type="button"
+                                aria-label="Band ${bandIndex + 1}: ${(typeof SQDSP_L !== 'undefined' && SQDSP_L.remove) || 'Remove'}"
+                                onclick="deleteFilterByIndex(${bandIndex});">${(typeof SQDSP_L !== 'undefined' && SQDSP_L.remove) || 'Remove'}</button>
                     </TD>
                 </TR>
                 <TR>
@@ -257,7 +214,8 @@ function AddPEQBand() {
     const client = SqueezeDSPData.Client;
     if (!client.Filters) client.Filters = [];
     
-    const selectedFilterType = getSelectedFilterType();
+    // SqueezeDSP fork (0.1.72.77): a peak; the band's own type buttons change it (peqTakeDefaults, sqdsp_peq_lib.js)
+    const selectedFilterType = 'peak';
     let frequency = 1000;
     let gain = 0;
     let slopeValue = 1.41;
@@ -304,6 +262,14 @@ function AddPEQBand() {
     
     LocalChanged('Filters');
     rebuildPEQUI('peqContainer');
+    // SqueezeDSP fork (0.1.72.77): the graph to the top after Add (Simon 2026-12-10: "when user press add should focus to
+    // the PEQ so graph is at top of screen"), as far as the page scrolls; the frame's own page only (the SqueezeDSP page:
+    // sqdsp_live.js graphToTop)
+    (window.requestAnimationFrame || function (f) { return setTimeout(f, 16); })(function () {
+        const g = document.getElementById('peqGraphContainer');
+        if (!g || !g.offsetHeight) return;
+        window.scrollTo({ top: Math.max(0, window.pageYOffset + g.getBoundingClientRect().top - 8), behavior: 'smooth' });
+    });
 }
 
 function deleteFilterByIndex(index) {
@@ -338,6 +304,7 @@ function rebuildPEQUI(containerId = 'peqContainer') {
         );
         ListenForSlide();
         updatePEQGraph();
+        sqdspDressSelects();
     } else {
         container.innerHTML = ''; // Clear any existing content
         // Still update graph in case loudness is enabled
@@ -349,15 +316,17 @@ function handleFilterTypeChange(radio, bandIndex) {
     const filter = SqueezeDSPData.Client.Filters[bandIndex];
     const previousFilterType = filter.FilterType;
     const newFilterType = radio.value;
+    // SqueezeDSP fork (0.1.72.77): a band still at its type's Add values takes the new type's (sqdsp_peq_lib.js)
+    const tookDefaults = peqTakeDefaults(filter, newFilterType);
     filter.FilterType = newFilterType;
     
     const wasShelf = previousFilterType.includes('shelf');
     const isShelf = newFilterType.includes('shelf');
     
     // SqueezeDSP fork (0.1.72.57): a band moved between peak and shelf converts its Q and its Slope exactly, at its gain
-    // (peqShelfQToSlope / peqShelfSlopeToQ, sqdsp_peq_lib.js); Fox's qToSlope / slopeToQ is a straight line between
+    // (peqShelfQToSlope / peqShelfSlopeToQ, sqdsp_peq_lib.js); Fox's own conversion was a straight line between
     // the two sliders' ranges, which changed the band's shape. A shelf holding a Q (a file's) keeps it.
-    if (wasShelf != isShelf) {
+    if (!tookDefaults && wasShelf != isShelf) {
         if (isShelf) {
             if (filter.SlopeType === 'Q') {
                 filter.SlopeType = 'slope';

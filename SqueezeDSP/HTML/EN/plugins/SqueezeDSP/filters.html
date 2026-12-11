@@ -75,7 +75,7 @@ footer { color: var(--dim); font-size: 13px; border-top: 1px solid var(--line); 
 
 <section id="src">
   <h2>SRC filters</h2>
-  <p>Each entry in the filter list is <b>shape · length · phase</b>, for example <i>Kaiser · Short · Linear</i>. You pick one for 44.1/48 kHz tracks and one for hi-res tracks. PCM out and the converter to DSD each have their own pair.</p>
+  <p>Each entry in the filter list is <b>shape · length · phase</b>, for example <i>Kaiser · Short · Linear</i>. You pick one for 44.1/48 kHz tracks and one for HiRes tracks. PCM out and the converter to DSD each have their own pair.</p>
   <div class="key"><span><b>Treble</b>: level at 20 kHz / 21 kHz (0 dB = untouched)</span><span><b>Ringing</b>: how long the filter echoes around a sharp sound (1 ms = a thousandth of a second)</span><span><b>Images</b>: mirror copies of the music above 22 kHz that upsampling makes</span></div>
   <div class="tbl"><table>
     <thead><tr><th>Shape · length</th><th>What it does</th><th>Treble 20k / 21k</th><th>Ringing</th><th>Images</th><th>Load</th><th>Track start</th></tr></thead>
@@ -92,7 +92,7 @@ footer { color: var(--dim); font-size: 13px; border-top: 1px solid var(--line); 
     </tbody>
   </table></div>
   <ul class="notes">
-    <li>Figures are for a 44.1 kHz track with Linear phase. From a hi-res track every filter is flat to 20 kHz, except Non-ringing (−0.6 dB).</li>
+    <li>Figures are for a 44.1 kHz track with Linear phase. From a HiRes track every filter is flat to 20 kHz, except Non-ringing (−0.6 dB).</li>
     <li>Going down in rate, the three leaky filters run as Kaiser · Short in the phase you chose, so nothing folds back into the music.</li>
     <li>Load, measured live on the test server (44.1 kHz to 705.6 kHz), on top of Kaiser Short: Gaussian Medium the same; Gaussian Long about 16% more of one CPU core; Kaiser Extra-long about 21% more. About twice that for a 96 kHz track. Kaiser's Intermediate phases take 1.6–2.2× the work of its Linear; Gaussian's about the same as Linear.</li>
     <li>Track start is the time to build the filter (Apple M3). Long and Extra-long at Intermediate 80% or 70% take about 1.1 s and 2.6 s.</li>
@@ -105,7 +105,7 @@ footer { color: var(--dim); font-size: 13px; border-top: 1px solid var(--line); 
   <div class="tbl"><table>
     <thead><tr><th>Phase</th><th>Ringing around a sharp sound</th><th>Before</th><th>After</th><th>Treble timing</th></tr></thead>
     <tbody>
-      <tr><td>Linear<span class="chip">DEFAULT HI-RES</span></td><td><svg class="ring" width="150" height="16" viewBox="0 0 150 16" role="img" aria-label="Equal ringing before and after"><rect x="39" y="5" width="36" height="6" fill="currentColor"/><rect x="75" y="5" width="36" height="6" fill="currentColor"/><rect x="74" y="1" width="2" height="14" fill="currentColor"/></svg></td><td>Strongest: the same as after</td><td class="n">2.2 ms</td><td>In step with the rest</td></tr>
+      <tr><td>Linear<span class="chip">DEFAULT HIRES</span></td><td><svg class="ring" width="150" height="16" viewBox="0 0 150 16" role="img" aria-label="Equal ringing before and after"><rect x="39" y="5" width="36" height="6" fill="currentColor"/><rect x="75" y="5" width="36" height="6" fill="currentColor"/><rect x="74" y="1" width="2" height="14" fill="currentColor"/></svg></td><td>Strongest: the same as after</td><td class="n">2.2 ms</td><td>In step with the rest</td></tr>
       <tr><td>Intermediate 80%<span class="chip">DEFAULT 44.1/48</span></td><td><svg class="ring" width="150" height="16" viewBox="0 0 150 16" role="img" aria-label="Weaker ringing before"><rect x="37" y="5" width="38" height="6" fill="currentColor" fill-opacity="0.5"/><rect x="75" y="5" width="41" height="6" fill="currentColor"/><rect x="74" y="1" width="2" height="14" fill="currentColor"/></svg></td><td>Weaker</td><td class="n">2.4 ms</td><td class="n">0.12 ms late</td></tr>
       <tr><td>Intermediate 70%</td><td><svg class="ring" width="150" height="16" viewBox="0 0 150 16" role="img" aria-label="Weaker still before"><rect x="44" y="5" width="31" height="6" fill="currentColor" fill-opacity="0.38"/><rect x="75" y="5" width="46" height="6" fill="currentColor"/><rect x="74" y="1" width="2" height="14" fill="currentColor"/></svg></td><td>Weaker still</td><td class="n">2.8 ms</td><td class="n">0.17 ms late</td></tr>
       <tr><td>Intermediate</td><td><svg class="ring" width="150" height="16" viewBox="0 0 150 16" role="img" aria-label="Faint ringing before"><rect x="51" y="5" width="24" height="6" fill="currentColor" fill-opacity="0.22"/><rect x="75" y="5" width="53" height="6" fill="currentColor"/><rect x="74" y="1" width="2" height="14" fill="currentColor"/></svg></td><td>Faint</td><td class="n">3.2 ms</td><td class="n">0.30 ms late</td></tr>

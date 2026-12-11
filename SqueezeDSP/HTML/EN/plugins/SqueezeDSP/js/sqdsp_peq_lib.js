@@ -439,6 +439,19 @@ const PEQ_BAND_DEFAULTS = {
     highpass:  { Frequency: 20,    Gain: 0, Slope: 0.79, SlopeType: 'Q' }
 };
 
+// SqueezeDSP fork (0.1.72.77, Simon 2026-12-10: "Having the peq type twice seems on odd choice"): Add makes a peak and
+// the band's own type buttons change it. A band still holding its type's Add values (above) takes the new type's, so
+// Add then Low Shelf gives the band Add with Low Shelf picked gave before; a band with any value changed keeps its
+// values (its Q and Slope converted by each page). Call it before the band's FilterType changes; true if it took them.
+function peqTakeDefaults(f, newType) {
+    const was = PEQ_BAND_DEFAULTS[String(f.FilterType || 'peak').toLowerCase()], now = PEQ_BAND_DEFAULTS[newType];
+    if (!was || !now) return false;
+    if (Number(f.Frequency) !== was.Frequency || Number(f.Gain) !== was.Gain || Number(f.Slope) !== was.Slope
+        || f.SlopeType !== was.SlopeType) return false;
+    f.Frequency = now.Frequency; f.Gain = now.Gain; f.Slope = now.Slope; f.SlopeType = now.SlopeType;
+    return true;
+}
+
 // A shelf's Q as its slope S at a gain (dB), and back: the engine's shelf (foxPEQ CalcBiquadFilter, the RBJ cookbook)
 // takes either, alpha = sin(w)/(2Q) = sin(w)/2 * sqrt((A + 1/A)(1/S - 1) + 2), A = 10^(gain/40). Exact, so a band
 // switched between peak and shelf keeps its shape; held to the page's ranges (Q 0.1-20, Slope 0.05-1.2).

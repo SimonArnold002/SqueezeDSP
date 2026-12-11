@@ -15,9 +15,12 @@ function ProcessREW(EQText) {
     LocalChanged('Preamp');
 }
 
+// asked first with the file's text, the page's own question (sqdspAsk)
 function ConfirmREW(EQText) {
-    if (!confirm('Load the Settings:\n' + EQText)) return;
-    ProcessREW(EQText);
+    sqdspAsk((SQDSP_L.rewAsk || 'Load the settings:') + '\n' + EQText,
+        [['load', SQDSP_L.load || 'Load'], ['cancel', SQDSP_L.cancel || 'Cancel']]).then(function (v) {
+        if (v === 'load') ProcessREW(EQText);
+    });
 }
 
 function readFile(file, callback) {

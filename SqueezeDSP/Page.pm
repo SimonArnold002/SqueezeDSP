@@ -3,7 +3,8 @@ package Plugins::SqueezeDSP::Page;
 # speed, and every setting the classic page has (since 0.1.72.57, Simon 2026-11-20: "interface
 # parity"). The user picks one interface (the plugin's pref interface, 'classic' by default): with
 # the classic one chosen this address sends the browser to the classic page, and the classic
-# page's address sends it here with the new one chosen (Plugin.pm handleWebIndex, moveDoc below).
+# page's address serves this same page with the new one chosen (Plugin.pm handleWebIndex, body below;
+# Material's player menu and its Extras both open that address: Plugin.pm postinitPlugin).
 #
 # A RAW HANDLER, so the bytes below are the whole document: no template and no skin. The classic
 # page is a template inside the classic skin's settings shell, which Material then frames, and
@@ -38,24 +39,19 @@ our $PAGE;    # the document, at the end of this file
 # Every label the page shows, by the name its script uses
 my %LABELS = (
     title       => 'PLUGIN_SQUEEZEDSP_DISPLAYNAME',
+    player      => 'PLUGIN_SQUEEZEDSP_LIVE_PLAYER',    # the heading of the player buttons' card (0.1.72.77)
     dsp         => 'PLUGIN_SQUEEZEDSP_LIVE_DSP',
     dspHelp     => 'PLUGIN_SQUEEZEDSP_BYPASS_HELP',
     exact       => 'PLUGIN_SQUEEZEDSP_EXACTLENGTH',
     exactHelp   => 'PLUGIN_SQUEEZEDSP_EXACTLENGTH_HELP',
-    noDsp       => 'PLUGIN_SQUEEZEDSP_NO_DSP_BELOW_FLAC',
     output      => 'PLUGIN_SQUEEZEDSP_OUTPUT',
     outputHelp  => 'PLUGIN_SQUEEZEDSP_OUTPUT_HELP',
     outputWavHelp => 'PLUGIN_SQUEEZEDSP_OUTPUT_WAV_HELP',
-    pcmNeeds    => 'PLUGIN_SQUEEZEDSP_PCM_NEEDS_HEADER',
-    reducedLimit => 'PLUGIN_SQUEEZEDSP_REDUCED_LIMIT',
-    reducedApp  => 'PLUGIN_SQUEEZEDSP_REDUCED_APP',
     steep       => 'PLUGIN_SQUEEZEDSP_LIVE_STEEP',
     noMax       => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_NO_MAX',
     noHook      => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_NO_HOOK',
     noUpReduced => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_NO_REDUCED',
-    targets     => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_TARGETS',
     target      => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_TARGET',
-    fixed       => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_FIXED',
     max         => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_MAX',
     maxNone     => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_MAX_NONE',
     dsdCutoff   => 'PLUGIN_SQUEEZEDSP_DSD_CUTOFF',
@@ -74,10 +70,14 @@ my %LABELS = (
     dsdIntLin     => 'PLUGIN_SQUEEZEDSP_DSD_INT_LIN',
     dsdIntInt     => 'PLUGIN_SQUEEZEDSP_DSD_INT_INT',
     dsdIntMin     => 'PLUGIN_SQUEEZEDSP_DSD_INT_MIN',
-    dsdNativeOnly => 'PLUGIN_SQUEEZEDSP_DSD_NATIVE_ONLY',
     # the tabs and the Sample Rate Converter, PCM and DSD Processing cards (Simon 2026-11-03)
     tabDsp      => 'PLUGIN_SQUEEZEDSP_LIVE_TAB_DSP',
     tabSrc      => 'PLUGIN_SQUEEZEDSP_LIVE_TAB_SRC',
+    # the Signal tab, first, under a DSP Engine heading (Simon 2026-12-10)
+    tabSignal   => 'PLUGIN_SQUEEZEDSP_LIVE_TAB_SIGNAL',
+    dspEngine   => 'PLUGIN_SQUEEZEDSP_DSP_ENGINE',
+    wiki        => 'PLUGIN_SQUEEZEDSP_WIKI',
+    xfeedSettings => 'PLUGIN_SQUEEZEDSP_XFEED_SETTINGS',
     tabPcm      => 'PLUGIN_SQUEEZEDSP_LIVE_TAB_PCM',
     tabDsd      => 'PLUGIN_SQUEEZEDSP_LIVE_TAB_DSD',
     tabPeq      => 'PLUGIN_SQUEEZEDSP_LIVE_TAB_PEQ',
@@ -191,6 +191,19 @@ my %LABELS = (
     firStrengthHelp => 'PLUGIN_SQUEEZEDSP_FIRSTRENGTH_HELP',
     crossfeed   => 'PLUGIN_SQUEEZEDSP_CROSSFEED',
     crossfeedHelp => 'PLUGIN_SQUEEZEDSP_CROSSFEED_HELP',
+    # the help for rows that had none (Simon 2026-12-10: "add some tool tips for our added settings")
+    rgModeHelp      => 'PLUGIN_SQUEEZEDSP_RG_MODE_HELP',
+    upTargetHelp    => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_TARGET_HELP',
+    upMaxHelp       => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_MAX_HELP',
+    upDsdRateHelp   => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_DSD_RATE_HELP',
+    filterCdHelp    => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_FILTER_CD_HELP',
+    filterHiResHelp => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_FILTER_HIRES_HELP',
+    dsdOutHelp      => 'PLUGIN_SQUEEZEDSP_DSD_OUT_HELP',
+    dsdCutoffHelp   => 'PLUGIN_SQUEEZEDSP_DSD_CUTOFF_HELP',
+    dsdGainHelp     => 'PLUGIN_SQUEEZEDSP_DSD_GAIN_HELP',
+    dsdIntegratorHelp => 'PLUGIN_SQUEEZEDSP_DSD_INTEGRATOR_HELP',
+    dsdModHelp      => 'PLUGIN_SQUEEZEDSP_DSD_MOD_HELP',
+    dsdDspHelp      => 'PLUGIN_SQUEEZEDSP_DSD_DSP_HELP',
     clipping    => 'PLUGIN_SQUEEZEDSP_LIVE_CLIPPING',
     clipNone    => 'PLUGIN_SQUEEZEDSP_LIVE_CLIP_NONE',
     clipYes     => 'PLUGIN_SQUEEZEDSP_LIVE_CLIP_YES',
@@ -213,11 +226,12 @@ my %LABELS = (
     cancel      => 'PLUGIN_SQUEEZEDSP_LIVE_CANCEL',
     presets     => 'PLUGIN_SQUEEZEDSP_HTML_PRESETS',
     load        => 'PLUGIN_SQUEEZEDSP_LIVE_LOAD',
-    saveAs      => 'PLUGIN_SQUEEZEDSP_LIVE_SAVE_AS',
     del         => 'PLUGIN_SQUEEZEDSP_LIVE_DELETE',
     delAsk      => 'PLUGIN_SQUEEZEDSP_LIVE_DELETE_ASK',
     noPresets   => 'PLUGIN_SQUEEZEDSP_LIVE_NO_PRESETS',
     presetName  => 'PLUGIN_SQUEEZEDSP_LIVE_PRESET_NAME',
+    updateAsk   => 'PLUGIN_SQUEEZEDSP_LIVE_UPDATE_ASK',
+    update      => 'PLUGIN_SQUEEZEDSP_LIVE_UPDATE',
     path        => 'PLUGIN_SQUEEZEDSP_LIVE_PATH',
     speed       => 'PLUGIN_SQUEEZEDSP_LIVE_SPEED',
     realtime    => 'PLUGIN_SQUEEZEDSP_LIVE_REALTIME',
@@ -273,8 +287,7 @@ sub _handler {
         return;
     }
 
-    my $body = page();
-    $body = Encode::encode_utf8($body) if utf8::is_utf8($body);    # octets on the wire, counted below
+    my $body = body();
 
     $response->code(200);
     $response->content_type('text/html; charset=utf-8');
@@ -286,6 +299,23 @@ sub _handler {
     return;
 }
 
+# the document as octets on the wire: LMS counts a body's length under use bytes (Slim::Web::HTTP
+# prepareResponseForSending); this handler's and Plugin.pm handleWebIndex's (the same page at the classic address)
+sub body {
+    my $body = page();
+    $body = Encode::encode_utf8($body) if utf8::is_utf8($body);
+    return $body;
+}
+
+# the labels in the server's language as JSON, safe inside a script element: this page's, and the classic page's for the
+# signal path both draw (js/sqdsp_path.js; Plugin.pm handleWebIndex, 0.1.72.77)
+sub stringsJSON {
+    my %L = map { $_ => Slim::Utils::Strings::string( $LABELS{$_} ) } keys %LABELS;
+    my $json = JSON::XS->new->ascii->canonical->encode( \%L );
+    $json =~ s{</}{<\\/}g;
+    return $json;
+}
+
 # The document: the labels in the server's language, as JSON the script reads; the version and
 # the cache key for the static files
 sub page {
@@ -295,7 +325,11 @@ sub page {
     my $v = _esc("$VERSION-$BOOT");
     my $html = $PAGE;
     $html =~ s/\@\@TITLE\@\@/_esc( $L{title} )/ge;
-    $html =~ s/\@\@VERSION\@\@/_esc($VERSION)/ge;
+    # the player buttons' card is headed Player (Simon 2026-12-09: "We dont need the text saying Squeezedsp (Gipsy SRC
+    # Version) on all views its in the main material menu have it say Player as the are below", then "Line up Player
+    # properly as its offset, also ensure spacing is same as other menu headings": a card's h2, as Signal path's); the
+    # tab's title keeps the name
+    $html =~ s/\@\@PLAYER\@\@/_esc( $L{player} )/ge;
     $html =~ s/\@\@V\@\@/$v/g;
     $html =~ s/\@\@DATA\@\@/$json/;
     return $html;
@@ -313,17 +347,6 @@ sub uriEsc {
     utf8::encode($s) if utf8::is_utf8($s);
     $s =~ s/([^A-Za-z0-9\-_.~])/sprintf('%%%02X', ord $1)/ge;
     return $s;
-}
-
-# moveDoc: a document that sends the browser on to a URL of this server (the classic page's address, with the new
-# interface chosen), without leaving itself in the history; a page function owns no status code to redirect with
-sub moveDoc {
-    my $url = shift // PATH;
-    my $js  = JSON::XS->new->ascii->allow_nonref->encode($url);
-    $js =~ s{</}{<\\/}g;
-    my $html = '<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=' . _esc($url) . '">'
-             . '<script>location.replace(' . $js . ');</script></head><body></body></html>';
-    return \$html;
 }
 
 sub _esc {
@@ -498,28 +521,65 @@ $PAGE = <<'HTML';
     if (col) { css(col.indexOf('user:') === 0 ? '/material/usercolor/' + col.substring(5) : '/html/css/colors/' + col + '.min.css'); }
     document.documentElement.className = isLight ? 'lt' : 'dk';
 }());
+// MATERIAL'S COLOURS BEFORE THE FIRST DRAW (0.1.72.77; Discography's materialLook, 0.56.162): inside Material's dialog,
+// Material copies these names from its #iframe-page onto this page only on the frame's load (iframe-dialog.js copyVars,
+// 542-565), and shows the frame after 500 ms if the load is slower; so the same names from the same place, here, as the
+// head is read. Material's own copy follows with the same values. Outside Material: nothing.
+(function () {
+    var pw = null, page = null;
+    try { pw = window.parent !== window && window.parent.document ? window.parent : null; } catch (e) { pw = null; }
+    try { page = pw && pw.document.getElementById('iframe-page'); } catch (e) { page = null; }
+    if (!page) { return; }
+    try {
+        var cs = pw.getComputedStyle(page);
+        ['--std-font-size', '--background-color', '--primary-color', '--accent-color', '--pq-current-color',
+         '--inverted-text-color', '--popup-background-color', '--list-hover-color', '--text-color', '--icon-color',
+         '--dark-text-color', '--light-text-color', '--menu-dlg-shadow', '--all-pad', '--scrollbar-thumb-color',
+         '--std-scrollbar-thumb-color', '--scrollbar-thumb-hover-color', '--std-scrollbar-thumb-hover-color',
+         '--list-item-border-color'].forEach(function (n) {
+            var v = cs.getPropertyValue(n);
+            if (v) { document.documentElement.style.setProperty(n, v); }
+        });
+    } catch (e) {}
+}());
+// DRAWN WHOLE, NEVER IN STAGES (Simon 2026-12-10: Material's switch reloads the page, "I feel you likely can make it
+// smoother"): the page stays hidden until its first round of reads has drawn (sqdsp_live.js done), at most 1.5 s
+document.documentElement.classList.add('sqdsp-wait');
+setTimeout(function () { document.documentElement.classList.remove('sqdsp-wait'); }, 1500);
 </script>
 <link rel="stylesheet" href="/plugins/SqueezeDSP/live/sqdsp_live.css?v=@@V@@">
 </head>
 <body>
 <div class="wrap">
+  <!-- the top bar (Simon 2026-12-10: "remove version number completely and on web the player is repeated next to it. Move
+       the interface button to be on the left it should say Classic Veiw, New View. Reset moves to the right. We have
+       the material info icon to show the wiki this replaces the ?"): Classic View, the status dot and Saved at the left;
+       the info icon (Material's info_outline, Material Design Icons, Apache 2.0) beside Classic View, well away from Reset
+       (Simon 2026-12-10: "move the info button to next to view button but not too close"), Reset (sqdsp_live.js) alone at
+       the right, as on the classic page -->
   <div class="top">
-    <h1>@@TITLE@@</h1>
-    <span class="who" id="who"></span>
-    <span class="sub">@@VERSION@@</span>
+    <button type="button" id="classic"></button>
+    <button type="button" class="info" id="wiki"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg></button>
     <span class="dot" id="dot"></span>
     <span class="flash" id="flash"></span>
-    <button type="button" id="classic"></button>
-    <button type="button" id="back"></button>
+    <span class="topright">
+      <span id="topacts"></span>
+      <button type="button" id="back"></button>
+    </span>
   </div>
   <div class="err" id="err"></div>
-  <div class="pick" id="pick"></div>
+  <div class="card pickcard hide" id="pickcard"><h2>@@PLAYER@@</h2><div class="pick" id="pick"></div></div>
   <div id="app"></div>
 </div>
 <script>var SQDSP = @@DATA@@;</script>
 <script src="/plugins/SqueezeDSP/js/sqdsp_peq_lib.js?v=@@V@@"></script>
 <script src="/plugins/SqueezeDSP/js/sqdsp_graph.js?v=@@V@@"></script>
 <script src="/plugins/SqueezeDSP/js/sqdsp_autoeq.js?v=@@V@@"></script>
+<script src="/plugins/SqueezeDSP/js/sqdsp_width.js?v=@@V@@"></script>
+<script src="/plugins/SqueezeDSP/js/sqdsp_path.js?v=@@V@@"></script>
+<script src="/plugins/SqueezeDSP/js/sqdsp_ask.js?v=@@V@@"></script>
+<script src="/plugins/SqueezeDSP/js/sqdsp_tip.js?v=@@V@@"></script>
+<script src="/plugins/SqueezeDSP/js/sqdsp_combo.js?v=@@V@@"></script>
 <script src="/plugins/SqueezeDSP/live/sqdsp_live.js?v=@@V@@"></script>
 </body>
 </html>

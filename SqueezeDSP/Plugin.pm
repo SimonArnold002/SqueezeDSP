@@ -13,6 +13,10 @@ package Plugins::SqueezeDSP::Plugin;
 	#
 	#
 	#
+	0.1.72.77	Fork: both pages laid out alike (one width, two button sizes, one dropdown size), a Signal tab first, one
+			preset row (Load, Delete, Save), help in plain words in one box, Material's own questions and player
+			switch, no white flash; fixes: the classic page's phone dropdowns, a player change saving the last
+			player's settings to it, an upright tablet's layout, Enter in the preset box saving unasked.
 	0.1.72.76	Fork: all six engines rebuilt from this source (macOS, Windows and ARM had 0.1.72.70's): the same ReplayGain on
 			every platform.
 	0.1.72.75	Fork: now playing reads the engine's answer back as the numbers it sent, so it always shows the gain the
@@ -336,7 +340,7 @@ our (
 
 
 # Revision number
-my $revision = "0.1.72.76";
+my $revision = "0.1.72.77";
 $binversion = "0_2_40";
 use vars qw($VERSION);
 $VERSION = $revision;
@@ -478,8 +482,8 @@ sub initPlugin {
 # second Home tile. registerCustomAction pushes and never de-dupes, so this runs once per server
 # run, and it is reached through ->can, so a server without Material simply has no entry.
 # Registered whichever interface is chosen (0.1.72.58; Simon 2026-11-20: the classic page "shows as a player setting as
-# it does now"): this address opens the one chosen, the classic page for that player inside Material (Page.pm sends it
-# there) or the new page, so a change of interface needs no new entry.
+# it does now"): this address opens the one chosen, the classic page for that player or the new page (handleWebIndex
+# serves either), so a change of interface needs no new entry.
 # LOCKED, so it is in the player menus only (Simon 2026-11-27: "they should not show in context menus ...
 # I still want them to show under players as they do now"). Material adds 'allplayers' to every section outside
 # NO_ALL_PLAYER_ACTIONS, so an unlocked entry also showed in the menu of every streaming or app album, artist and track
@@ -489,6 +493,14 @@ sub initPlugin {
 # for none either, so a new browser gets no tile; one already in a browser's Home list stays until unpinned. Material
 # 6.5.0 lets no plugin add a Home tile ('pinned' is read from customactions.json only, af84375db). Run in
 # JavaScriptCore against 6.5.0's own code from the rig, 2026-11-27.
+# EVERY ROUTE ON THE EXTRAS ADDRESS (0.1.72.77; Simon 2026-12-10: "revert our views to be the the same as the Extras view I
+# will deal with the refresh", asked: Material's switch, as Extras): Material types a framed page by its address
+# (iframe-dialog.js 841-853, 6.5.1); 'plugins/...?player=' is 'extras', as Material's Extras list, pinned Extras tiles and
+# LMS's own skins open it: Material's own player switch in the title (760), whose pick reloads the page for that player
+# (setPlayer 1156-1177), the frame hidden until loaded and Material's colours copied (no white flash; /squeezedsp, to
+# 0.1.72.76, was 'other': a #ddd frame shown empty, style.css 3350). The page draws no player chooser of its own there
+# (sqdsp_live.js materialExtras, sqdsp_core.js sqdspMaterialExtras). Its title is Extras' own, "<name> \x{2022} <player>"
+# (customactions.js 223-227: the dialog's title; the menu label left as is). handleWebIndex serves either interface here.
 my $materialDone;
 sub postinitPlugin {
     return if $materialDone;
@@ -496,11 +508,15 @@ sub postinitPlugin {
     return unless $register;
     $materialDone = 1;
     my $ok = eval {
+        # the short name (Simon 2026-12-10: "The name of plugin on mobile causes the players to go off screen ... display it
+        # purely as SqueezeDSP"); LMS's plugin list keeps PLUGIN_SQUEEZEDSP_DISPLAYNAME
+        my $name = Slim::Utils::Strings::string('PLUGIN_SQUEEZEDSP_SHORTNAME');
         $register->( 'allplayers', {
-            title  => Slim::Utils::Strings::string('PLUGIN_SQUEEZEDSP_DISPLAYNAME'),
-            iframe => Plugins::SqueezeDSP::Page::PATH() . '?player=$ID',
-            icon   => 'equalizer',
-            locked => 1,
+            title   => $name,
+            toolbar => { title => $name . " \x{2022} \$NAME" },
+            iframe  => 'plugins/SqueezeDSP/index.html?player=$ID',
+            icon    => 'equalizer',
+            locked  => 1,
         } );
         1;
     };
@@ -552,13 +568,16 @@ sub webPages {
         # the filter guide (0.1.72.61): LMS serves a plugin's .css and .js as files, but an .html page only through a
         # page function (Slim::Web::HTTP: text/html is never static content), so without this both pages' links 404
         Slim::Web::Pages->addPageFunction("plugins/SqueezeDSP/filters.html", \&handleFilterGuide);
-        Slim::Web::Pages->addPageLinks("plugins", { $class->getDisplayName => 'plugins/SqueezeDSP/index.html' });
+        # Extras' list names it from this key (Material's Extras, LMS's own skins' plugin links): the short name, as the
+        # player menu's entry (Simon 2026-12-10: "On Extras page it still shows the longer name for SDP that we changed");
+        # LMS's plugin list keeps PLUGIN_SQUEEZEDSP_DISPLAYNAME (install.xml)
+        Slim::Web::Pages->addPageLinks("plugins", { 'PLUGIN_SQUEEZEDSP_SHORTNAME' => 'plugins/SqueezeDSP/index.html' });
         # the SqueezeDSP page, a raw handler at /squeezedsp (Page.pm); its version handed in here, and the engine's log
         # path as a reference (/squeezedsp/log reads it at each request: set in initPlugin), and the temp folder's
         # (/squeezedsp/bench writes there, 0.1.72.46)
         Plugins::SqueezeDSP::Page->init( $revision, \$logfile, \$pluginTempDataDir );
     } else {
-        Slim::Web::Pages->addPageLinks("plugins", { $class->getDisplayName => undef });
+        Slim::Web::Pages->addPageLinks("plugins", { 'PLUGIN_SQUEEZEDSP_SHORTNAME' => undef, $class->getDisplayName => undef });
         Slim::Web::Pages->addPageLinks("icons", { $class->getDisplayName => undef });
     }
 }
@@ -610,14 +629,23 @@ sub debuglogCommand {
     $request->setStatusDone();
 }
 
-# the classic page; with the new interface chosen, a document that sends the browser to it for the same player, so
-# the classic page never runs then (Material's Extras entry, the plugin manager's Settings link, the classic skin's menu)
+# the classic page; with the new interface chosen, the new page itself at this address (since 0.1.72.77: Material's
+# player menu and its Extras both open here, postinitPlugin; a hop to /squeezedsp would be a second load in Material's
+# dialog and a Back step), so
+# the classic page never runs then (Material's entries, the plugin manager's Settings link, the classic skin's menu)
 sub handleWebIndex {
-    my ($client, $params) = @_;
+    my ( $client, $params, undef, undef, $response ) = @_;
     if ( interfaceChoice() eq 'new' ) {
-        return Plugins::SqueezeDSP::Page::moveDoc( Plugins::SqueezeDSP::Page::PATH() . ( $client ? '?player=' . Plugins::SqueezeDSP::Page::uriEsc( $client->id ) : '' ) );
+        my $body = Plugins::SqueezeDSP::Page::body();
+        if ($response) {
+            $response->header( 'Cache-Control' => 'no-cache, no-store, must-revalidate' );
+            $response->header( Pragma          => 'no-cache' );
+        }
+        return \$body;
     }
     $params->{cacheBust} = $cacheBust;
+    # the SqueezeDSP page's labels, for the signal path the classic page draws from the same copy (js/sqdsp_path.js)
+    $params->{sqdspStrings} = Plugins::SqueezeDSP::Page::stringsJSON();
     return Slim::Web::HTTP::filltemplatefile('plugins/SqueezeDSP/index.html', $params) if $client;
 }
 
