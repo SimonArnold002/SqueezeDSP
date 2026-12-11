@@ -633,7 +633,9 @@ sub deletepresetCommand {
     # If deleted preset was the active one, clear both prefs
     my $lastPreset =
       Plugins::SqueezeDSP::Utils::getPref( $client, 'Last_preset' ) // '';
-    if ( $lastPreset eq $key ) {
+    # (Last_preset is the file's path after a Load, its name after a Save)
+    ( my $name = $file ) =~ s{^.*[\\/]|\.preset\.json$}{}g;
+    if ( $lastPreset eq $key || $lastPreset eq $name ) {
         Plugins::SqueezeDSP::Utils::setPref( $client, 'Last_preset', '' );
         Plugins::SqueezeDSP::Utils::setPref( $client, 'Preset',      '' );
     }

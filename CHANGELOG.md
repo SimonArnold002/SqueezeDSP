@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.72.77 — 2026-12-11
+
+The two interfaces made to look and work the same, with a new Signal tab, one row for presets and plainer help.
+
+### Improvements
+
+- **Both pages alike:** the classic and the new page now share one width, one layout from top to bottom, two button sizes and one dropdown size, on a phone, a tablet and a computer.
+- **Signal tab first:** what is playing, the processing speed and the signal path, under a DSP Engine heading; Clipping sits above the tabs with the last track's verdict.
+- **One row for presets:** a name box with the presets' list, then Load, Delete and Save. Save asks before writing over a preset that is there.
+- **The top bar:** the view switch and the info icon (the wiki) at the left, Reset at the right; DSP, Exact length and Debug on one row on every device.
+- **Players:** a Player dropdown that switches in place; inside Material its own player switch is used, and one press of Material's back closes the page.
+- **On a phone:** dropdowns in place of long rows of buttons (PEQ band type, Crossfeed, DSD low-pass and integrator, DSD rate, max rate); the tabs in one row with arrows at the ends.
+- **Help:** rewritten in plain words, shown in one box on hover (none on touch screens), with help added for the settings that had none.
+- **DSP off:** each DSP tab shows only "DSP is off for this player."
+- **Questions:** asked in Material's own dialog, never the browser's; closing Material's dialog offers to save changes that are waiting.
+- **PEQ:** Add makes a peak and each band picks its own type; the graph and a band fit on a laptop screen.
+- No white flash when opening the page from a player's menu in Material; the short name "SqueezeDSP" in Material's menus.
+- The support links stay pinned at the foot of the page.
+
+### Fixes
+
+- Classic page: changing player and pressing a control before its settings loaded could save the previous player's settings to it.
+- Classic page on a phone: the Crossfeed, low-pass, integrator, DSD rate and max rate dropdowns did nothing.
+- Classic page on an upright tablet: the value boxes ran off the screen and the last clipping lamps sat under Clear.
+- Pressing Enter in the preset name box wrote over an existing preset without waiting for an answer; a name in other capitals now counts as that preset.
+- A deleted preset no longer comes back as the current one; Load on the classic page remembers the preset.
+- The view switch no longer stays greyed on an iPhone after the app was in the background.
+
 ## 0.1.72.70 — 2026-12-03
 
 The first release of the fork: everything below is new since Jonathan Fox's SqueezeDSP 0.1.72.

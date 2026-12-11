@@ -2,7 +2,7 @@
    Page.pm serves the document (with window.SQDSP: the labels and the version); this builds it.
 
    PLAYER: ?player=<id> (Material's menu entry passes it), else the player Material has selected
-   (lms-material::player, same origin), else the first. A chip picks another; the address then
+   (lms-material::player, same origin), else the first. The Player dropdown picks another; the address then
    names it, so a reload keeps it.
 
    POLLING: one request at a time, and the period is a GAP after the last one settled, never a
@@ -31,19 +31,19 @@
 
     // ---------------------------------------------------------------- helpers
     function $(id) { return document.getElementById(id); }
-    function fmt(s, v) { return String(s == null ? '' : s).replace('%s', v); }
-    function num(v, d) { var n = Number(v); return (v === '' || v === null || v === undefined || !isFinite(n)) ? d : n; }
+    // the signal path's words and names are js/sqdsp_path.js's (one copy for both pages, 0.1.72.77)
+    function fmt(s, v) { return SqdspPath.fmt(s, v); }
+    function num(v, d) { return SqdspPath.num(v, d); }
     function make(tag, cls, text) {
         var e = document.createElement(tag);
         if (cls) { e.className = cls; }
         if (text !== undefined && text !== null) { e.textContent = text; }
         return e;
     }
-    // an element's help on hover (none when empty): shown by the page's own box (tipStart), never the browser's title
-    function tip(el, text) {
-        // a line break in a classic help text (PRESET_HELP's <BR>) is a line break here, never shown as markup
-        if (text) { el.dataset.tip = String(text).replace(/<br\s*\/?>/gi, '\n'); } else { delete el.dataset.tip; }
-    }
+    // an element's help on hover (none when empty): the help box both pages share (js/sqdsp_tip.js: a mouse only, never a
+    // finger, always on top), never the browser's title; a classic help text's <BR> a line break
+    function tip(el, text) { window.SqdspTip.set(el, text); }
+    function tipRefresh() { window.SqdspTip.refresh(); }
     function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
     function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
     function truthy(v) { return /^(1|on|true)$/i.test(String(v)); }
@@ -68,13 +68,7 @@
     function baseName(p) { return String(p).split(/[\\/]/).pop(); }
     // a label the classic page writes with a colon after it ("PEQ Bands:", "Load FIR File:")
     function noColon(s) { return String(s == null ? '' : s).replace(/\s*:\s*$/, ''); }
-    function rate(hz) {
-        hz = num(hz, 0);
-        if (!hz) { return ''; }
-        if (hz >= 1000000) { return (Math.round(hz / 10000) / 100) + ' MHz'; }
-        return (Math.round(hz / 100) / 10) + ' kHz';
-    }
-    function speedText(n) { n = num(n, 0); return n >= 100 ? String(Math.round(n)) : n.toFixed(1); }
+    function rate(hz) { return SqdspPath.rate(hz); }
 
     // one JSON-RPC request; resolves with its result, rejects with an Error that says why
     function rpc(player, cmd, ms) {
@@ -94,6 +88,10 @@
             };
             x.onerror = function () { reject(new Error('request failed')); };
             x.ontimeout = function () { reject(new Error('request timed out')); };
+            // every ending answered (Simon 2026-12-10: the switch's button "stuck" greyed on an iPhone): a request the
+            // browser stops (Safari freezing the page) ends in 'abort' alone; unanswered, the button stayed disabled and the
+            // poller (inFlight) and the saves (SAVE.busy) waited for good
+            x.onabort = function () { reject(new Error('request stopped')); };
             x.send(JSON.stringify({ id: 1, method: 'slim.request', params: [player || '', cmd] }));
         });
     }
@@ -152,7 +150,7 @@
     // DSD out: the converter's DSD rates (the player's UpsampleDSDRate; DSD to DSD keeps the source's own rate), the
     // modulators (DSDOutMod) and the DSP's rate in between (DSDOutDSP)
     var DSD_RATES = [2822400, 5644800, 11289600, 22579200];
-    var DSD_RATE_NAMES = { 2822400: 'DSD64', 5644800: 'DSD128', 11289600: 'DSD256', 22579200: 'DSD512' };
+    var DSD_RATE_NAMES = SqdspPath.DSD_RATE_NAMES;
     // what the converter to DSD does with a DSD file (the player's UpsampleDSDSource, Upsample::dsdSource): to its DSD rate,
     // at the file's own, or untouched
     var DSD_SOURCES = ['upsample', 'source', 'untouched'];
@@ -163,28 +161,17 @@
     // the filter family, one dropdown each (Simon 2026-11-06: "choose the filters from a drop down ... the name, lenght and
     // phase"), in the engine's order: [value, family, length, phase]; Kaiser's values as before. Each length's phases
     // linear to minimum, the linear-leaning intermediates (80% and 70% linear, 2026-11-15) between
-    var FILTERS = (function () {
-        var out = [];
-        [['', 'kaiser', ['short', 'long', 'xlong']], ['gauss-', 'gauss', ['short', 'medium', 'long']],
-         ['halfband-', 'halfband', ['']], ['slow-', 'slow', ['']]].forEach(function (f) {
-            f[2].forEach(function (l) {
-                ['lin', 'int80', 'int70', 'int', 'min'].forEach(function (p) { out.push([f[0] + (l ? l + '-' : '') + p, f[1], l, p]); });
-            });
-        });
-        out.push(['nonring', 'nonring', '', '']);
-        return out;
-    })();
-    var FILTER_PHASE_NAMES = { lin: 'Linear', int80: 'Intermediate 80%', int70: 'Intermediate 70%', int: 'Intermediate', min: 'Minimum' };
+    var FILTERS = SqdspPath.FILTERS;
     var FILTER_DEFAULTS = { UpsampleFilterCD: 'short-int80', UpsampleFilterHiRes: 'short-lin',
                             UpsamplePCMFilterCD: 'short-int80', UpsamplePCMFilterHiRes: 'short-lin' };
     // the settings' tabs, in Simon's order (2026-11-03: "Presets first then DSP, then the rest as they are")
-    var TABS = ['presets', 'dsp', 'src', 'pcm', 'dsd', 'peq', 'conv', 'xfeed'];
+    // Signal first (Simon 2026-12-10: "this is the first button")
+    var TABS = ['signal', 'presets', 'dsp', 'src', 'pcm', 'dsd', 'peq', 'conv', 'xfeed'];
     var TAB = null;         // the tab shown
     // DSD out's DSP rate (DSDOutDSP): DXD, 176.4k, or native, a DSF's own DSD rate (Configuration::dsdNative); native's
     // integrator (DSDIntegrator), the engine's names
     var DSD_DSP_RATES = ['352800', '176400', 'native'];
     var DSD_INTEGRATORS = ['lin', 'int', 'min', 'nonring'];
-    var PHASE_NAMES = { linear: 'Linear', intermediate: 'Intermediate', minimum: 'Minimum' };
     var TARGETS = ['family', 'fixed'];
     var TARGET_NAMES = { family: 'Per family', fixed: 'Player max' };
     var MAXRATES = [0, 768000, 384000, 192000, 96000];   // 0: the player's own top rate (Upsample.pm @MAXRATES)
@@ -196,13 +183,6 @@
     var RESET_KEEP = ['OutputFormat', 'Upsample', 'UpsamplePCMFilterCD', 'UpsamplePCMFilterHiRes', 'UpsampleTarget', 'UpsampleMax',
                       'UpsampleDSDRate', 'UpsampleDSDSource', 'UpsampleFilterCD', 'UpsampleFilterHiRes', 'DSDCutoff', 'DSDGain', 'DSDOut', 'DSDOutMod',
                       'DSDOutDSP', 'DSDIntegrator', 'ExactLength'];
-    var ROLE_NAMES = { 'flac-dec': 'FLAC decode', 'flac-enc': 'FLAC encode', soxr: 'soxr', soxrate: 'SoX rate',
-                       level: 'level', dsp: 'DSP', sox: 'SoX', ffmpeg: 'ffmpeg', wavlength: 'WAV length', dsd: 'DSD decode',
-                       'mp3-enc': 'MP3 encode', 'opus-enc': 'Opus encode', 'ogg-enc': 'Vorbis encode' };
-    // a reduced stream an app asks for (readclientSettings out_reduced), at Mobile Transcode Rules' qualities
-    var REDUCED = { MP3: 'MP3 (320 kbps)', OPS: 'Opus (256 kbps)', OGG: 'Ogg Vorbis (quality 10)' };
-    var CODECS = { flc: 'FLAC', alc: 'ALAC', aif: 'AIFF', wav: 'WAV', mp3: 'MP3', aac: 'AAC', mp4: 'AAC', ogg: 'Ogg Vorbis',
-                   ops: 'Opus', dsf: 'DSF', dff: 'DFF', wvp: 'WavPack', ape: 'APE', wma: 'WMA', mpc: 'Musepack' };
 
     function client() { return DATA ? DATA.Client : null; }
     function dirty() { return Object.keys(PENDING).length > 0; }
@@ -233,8 +213,9 @@
     function select(id, remember) {
         if (id === PID) { return; }
         PID = id; CAN = null; DATA = null; STATUS = null; PRESETS = []; PENDING = {}; PEAKS = [];
+        if (UI && UI.presetName) { delete UI.presetName.dataset.typed; }   // another player: its own current preset
         NEED.settings = true; NEED.presets = true; NEED.logs = true;
-        if (remember && window.history && window.history.replaceState) {
+        if (remember && !materialExtras() && window.history && window.history.replaceState) {
             try { window.history.replaceState(null, '', '?player=' + encodeURIComponent(id)); } catch (e) {}
         }
         build();
@@ -404,6 +385,7 @@
 
     function done(ok, msg) {
         inFlight = false;
+        document.documentElement.classList.remove('sqdsp-wait');   // the first round drawn: shown whole (Page.pm)
         stamp(ok, msg);
         schedule();
     }
@@ -492,7 +474,12 @@
     // The page's own question (Simon 2026-11-25: "the UI needs to feedback and say settings will be lost or save now"):
     // drawn on the page, as its help is, since the browser's own shows nothing in LyrPlay. Resolves with the value of the
     // button pressed; Escape or a press beside the box is the last one (Cancel).
+    // Inside Material's dialog Material's own question instead (js/sqdsp_ask.js, shared with the classic page; Simon
+    // 2026-12-10: "could that not invoked here?").
     function ask(text, choices) {
+        return window.SqdspAsk ? window.SqdspAsk.ask(text, choices, ownAsk) : ownAsk(text, choices);
+    }
+    function ownAsk(text, choices) {
         return new Promise(function (resolve) {
             var back = document.body.appendChild(make('div', 'askback'));
             var box = back.appendChild(make('div', 'askbox'));
@@ -524,18 +511,40 @@
     // or on Don't save; Cancel, or a save that failed (its error on the page), stays. LEAVING: a leave already answered,
     // so the browser's own question (beforeunload, below) is not asked on top.
     var LEAVING = false, ASKING = false;
-    function leaveGuard(go) {
-        if (ASKING) { return; }
+    // stay(): Cancel, or the save failed (the Player dropdown put back)
+    function leaveGuard(go, stay) {
+        if (ASKING) { if (stay) { stay(); } return; }
         if (!dirty()) { go(); return; }
         ASKING = true;
         ask(L.leaveAsk || 'Your settings are not saved and will be lost.',
             [['save', L.apply || 'Save', 'save'], ['lose', L.dontSave || "Don't save"], ['cancel', L.cancel || 'Cancel']]).then(function (v) {
             if (v === 'save') {
-                return applyPending().then(function (ok) { ASKING = false; if (ok) { go(); } });
+                return applyPending().then(function (ok) { ASKING = false; if (ok) { go(); } else if (stay) { stay(); } });
             }
             ASKING = false;
-            if (v === 'lose') { LEAVING = true; go(); }
+            if (v === 'lose') { LEAVING = true; go(); } else if (stay) { stay(); }
         });
+    }
+
+    // Material's own close question (its back, close and Home) while settings wait for Save, its Save sending them
+    // (js/sqdsp_ask.js SqdspAsk.track): kept in step after every change on the page and every redraw
+    var NOTE = function () {};
+    function trackForMaterial() {
+        if (!window.SqdspAsk) { return; }
+        NOTE = window.SqdspAsk.track(dirty, function () {
+            if (!dirty() || !PID || !DATA) { return null; }
+            var d = clone(DATA);
+            d.Client = view();
+            return JSON.stringify({ id: 1, method: 'slim.request', params: [PID, ['squeezedsp.saveall', 'val:' + JSON.stringify(d)]] });
+        });
+        // Material's own player switch (its title bar) asks first too (leaveGuard; Don't save sets LEAVING, so the browser's
+        // question is not asked on top)
+        window.SqdspAsk.guardPlayer(dirty, function (go) { leaveGuard(go); });
+        window.SqdspAsk.placePlayerMenu();      // (that switch's menu clear of a phone's status bar)
+        ['change', 'input', 'click', 'keyup'].forEach(function (t) {
+            document.addEventListener(t, function () { setTimeout(function () { NOTE(); }, 0); }, true);
+        });
+        NOTE();
     }
 
     // a switch or a choice: saved at once (key: its settings path); what waits for Apply under that path goes
@@ -555,8 +564,6 @@
         if (!app) { return; }
         app.textContent = '';
         UI = null;
-        var who = $('who');
-        if (who) { who.textContent = PID ? nameOf(PID) : ''; }
         if (!PID) {
             app.appendChild(make('div', 'card note', L.noPlayer || 'No player is connected.'));
             return;
@@ -575,55 +582,57 @@
         // DSP on or off, first, so every tab has it (Simon 2026-11-05: "The DSP on button needs to move to top of UI so
         // its availble on each page like the classic menu"); its settings stay on the DSP tab
         var db = make('div', 'card dspbar');
+        // the switches' row (Simon 2026-12-09: "On desktop and tablet we need to move Exact length and debug to same row as
+        // DSP on/off"; 2026-12-10, a phone and a portrait tablet too): DSP, Exact length and Debug side by side (placeDebug)
+        UI.swRow = db.appendChild(make('div', 'swrow'));
+        db = UI.swRow;
         UI.dsp = control(db, 'dsp', L.dsp || 'DSP', L.dspHelp);
         UI.dspSw = UI.dsp.c.appendChild(switchButton(function (on) { change('Bypass', on ? 0 : 1); }));
-        // "Exact track length" (the player's own, Simon 2026-11-15): beside the DSP switch, dimmed while the DSP is off
-        UI.exact = control(db, 'exact', L.exact || 'Exact track length', L.exactHelp);
+        // "Exact length" (Simon 2026-12-10: "we can remove track from exact track lenght in all views"; the player's own, Simon 2026-11-15): beside the DSP switch, dimmed while the DSP is off
+        UI.exact = control(db, 'exact', L.exact || 'Exact length', L.exactHelp);
         UI.exactSw = UI.exact.c.appendChild(switchButton(function (on) { change('ExactLength', on ? 1 : 0); }));
-        // Reset, on every tab (the classic page's, beside its DSP switch): every DSP setting back to a new player's,
-        // waiting for Save as there; its Save beside it for what no tab's own Save holds (saveRow, below)
-        var acts = db.appendChild(make('div', 'dspacts'));
-        UI.reset = acts.appendChild(make('button', 'btn danger', L.reset || 'Reset'));
+        UI.dsp.row.classList.add('sw-row');
+        UI.exact.row.classList.add('sw-row');
+        db = db.parentNode;
+        // Reset, on every tab: every DSP setting back to a new player's; at the top bar's right, as the classic page's
+        // (Simon 2026-12-10: "Reset moves to the right"; Page.pm #topacts, emptied first as each build makes its own).
+        // The Save for what no tab's own Save holds stays here, under the switches, shown only while something waits
+        var topActs = $('topacts');
+        if (topActs) { topActs.textContent = ''; }
+        UI.reset = (topActs || db).appendChild(make('button', 'btn danger', L.reset || 'Reset'));
         UI.reset.type = 'button';
         UI.reset.addEventListener('click', resetAll);
+        var acts = db.appendChild(make('div', 'dspacts'));
+        UI.dspActs = acts;
         UI.saveRows = {};
         saveRow(acts, 'top');
         app.appendChild(db);
 
-        // the signal path, and its speed as the headline
-        var st = make('div', 'card status');
-        st.appendChild(make('h2', null, L.path || 'Signal path'));
-        var np = make('div', 'np');
-        UI.npState = np.appendChild(make('span', 'np-state'));
-        UI.npTitle = np.appendChild(make('span', 'np-title'));
-        UI.npArtist = np.appendChild(make('span', 'np-artist'));
-        st.appendChild(np);
-        var sp = make('div', 'speed');
-        sp.appendChild(make('span', 'speed-k', L.speed || 'Processing speed'));
-        UI.speed = sp.appendChild(make('span', 'speed-v none', '-'));
-        st.appendChild(sp);
-        UI.statusNote = st.appendChild(make('div', 'note'));
-        var rows = make('div', 'rows');
-        UI.rows = {};
-        [['source', L.source || 'Source'], ['up', L.tabSrc || 'SRC'], ['dsp', L.dsp || 'DSP'],
-         ['out', L.output || 'Output'], ['stages', L.stages || 'Stages'], ['clip', L.clipping || 'Clipping']].forEach(function (r) {
-            var row = make('div', 'row hide');
-            row.appendChild(make('div', 'k', r[1]));
-            var v = row.appendChild(make('div', 'v'));
-            rows.appendChild(row);
-            UI.rows[r[0]] = { row: row, v: v };
-        });
-        // the clipping row's Clear Log (the classic page's): the engine's log, every player's
-        UI.clearLog = UI.rows.clip.row.appendChild(make('button', 'btn small', L.clearLog || 'Clear Log'));
-        UI.clearLog.type = 'button';
-        UI.clearLog.addEventListener('click', clearLog);
-        st.appendChild(rows);
         // the engine's debug log (Simon 2026-11-20: a switch, not a hand edit of the engine's config): every player's,
-        // saved at once
-        UI.debug = control(st, 'debuglog', L.debugLog || 'Debug log', L.debugLogHelp);
+        // saved at once; in the switches' row (placeDebug)
+        UI.debug = control(UI.swRow, 'debuglog', L.debugLog || 'Debug', L.debugLogHelp);
         UI.debugSw = UI.debug.c.appendChild(switchButton(setDebug));
         UI.debug.row.classList.add('sw-row');
-        app.appendChild(st);
+        placeDebug();
+
+        // Clipping stays above the tabs (Simon 2026-12-10: "leave clipping where it is"), its own card; the rest of the
+        // signal path is the Signal tab's (below)
+        UI.rows = {};
+        var cl = make('div', 'card clipcard');
+        var clRows = cl.appendChild(make('div', 'rows'));
+        function pathRow(parent, key, label) {
+            var row = make('div', 'row hide');
+            row.appendChild(make('div', 'k', label));
+            var v = row.appendChild(make('div', 'v'));
+            parent.appendChild(row);
+            UI.rows[key] = { row: row, v: v };
+        }
+        pathRow(clRows, 'clip', L.clipping || 'Clipping');
+        // the clipping row's Clear Log (the classic page's): the engine's log, every player's
+        UI.clearLog = UI.rows.clip.row.appendChild(make('button', 'btn small', L.clearLog || 'Clear'));   // "Clear" (Simon 2026-12-10: "Change Clear Log to just Clear")
+        UI.clearLog.type = 'button';
+        UI.clearLog.addEventListener('click', clearLog);
+        app.appendChild(cl);
 
         // the settings, a tab per category (Simon 2026-11-03: "for this view we need tabs per settings category",
         // "Presets first then DSP, then the rest as they are"); the last one used comes back
@@ -631,10 +640,14 @@
         bar.setAttribute('role', 'tablist');
         UI.tabs = {};
         UI.panes = {};
-        var names = { presets: L.presets || 'Presets', dsp: L.tabDsp || 'DSP', src: L.tabSrc || 'SRC', pcm: L.tabPcm || 'PCM',
+        var names = { signal: L.tabSignal || 'Signal', presets: L.presets || 'Presets', dsp: L.tabDsp || 'DSP', src: L.tabSrc || 'SRC', pcm: L.tabPcm || 'PCM',
                       dsd: L.tabDsd || 'DSD', peq: L.tabPeq || 'PEQ', conv: L.tabConv || 'Convolution', xfeed: L.tabXfeed || 'Crossfeed' };
-        // the short names' full ones, on hover (Simon: "use SRC for SampleRateConverter and leave the others as PCM and DSD")
-        var titles = { src: L.src, pcm: L.pcmProc, dsd: L.dsdProc };
+        // the short names' full ones, on hover (Simon: "use SRC for SampleRateConverter and leave the others as PCM and DSD"),
+        // then the help the tab's heading had (Simon 2026-12-10: "move tooltips to the buttons"; no headings under them)
+        function both(name, help) { return [name, help].filter(Boolean).join('\n'); }
+        var titles = { signal: L.path || 'Signal path', dsp: L.dspHelp, src: both(L.src, L.srcHelp), pcm: both(L.pcmProc, L.pcmProcHelp),
+                       dsd: both(L.dsdProc, L.dsdProcHelp), peq: L.peqHelp, conv: L.firHelp, xfeed: L.crossfeedHelp };
+        // PEQ: the PEQ Bands label's help, its heading having had none (Simon 2026-12-10: "PEQ has lost its tooltip")
         TABS.forEach(function (t) {
             var b = make('button', 'tab', names[t]);
             b.type = 'button';
@@ -645,46 +658,74 @@
             bar.appendChild(b);
             UI.tabs[t] = b;
         });
-        app.appendChild(bar);
-        function pane(key, title, help) {
+        // the tabs under a heading, DSP Engine (Simon 2026-12-10: "We give it a heading called DSP Engine that this row lives
+        // under")
+        app.appendChild(make('h2', 'enginehead', L.dspEngine || 'DSP Engine'));
+        app.appendChild(moreTabs(bar));
+        // no heading under the tab buttons on any tab: it repeated the button (Simon 2026-12-10: "remove all the immediate
+        // headings under the buttons as its a repeat of the buttons"); its help is the tab button's (titles, above)
+        function pane(key) {
             var p = make('div', 'card tabpane');
             p.dataset.t = key;
-            var h = p.appendChild(make('h2', null, title));
-            tip(h, help);
             app.appendChild(p);
             UI.panes[key] = p;
             return p;
         }
 
+        // Signal, the first tab (Simon 2026-12-10: "add a new menu item ... for Signal this is the first button we move signal
+        // path to"): what the stream goes through, its speed as the headline (renderStatus, js/sqdsp_path.js's words); not a
+        // DSP setting, so shown with the DSP off too
+        var sg = pane('signal');
+        sg.classList.add('signalpane');
+        var np = make('div', 'np');
+        UI.npState = np.appendChild(make('span', 'np-state'));
+        UI.npTitle = np.appendChild(make('span', 'np-title'));
+        UI.npArtist = np.appendChild(make('span', 'np-artist'));
+        sg.appendChild(np);
+        var sp = make('div', 'speed');
+        sp.appendChild(make('span', 'speed-k', L.speed || 'Processing speed'));
+        UI.speed = sp.appendChild(make('span', 'speed-v none', '-'));
+        sg.appendChild(sp);
+        UI.statusNote = sg.appendChild(make('div', 'note'));
+        var sgRows = UI.pathRows = sg.appendChild(make('div', 'rows'));
+        SqdspPath.rowNames(L).forEach(function (r) { pathRow(sgRows, r[0], r[1]); });
+
         // Presets
-        var pc = pane('presets', L.presets || 'Presets');
+        var pc = pane('presets');
         pc.classList.add('presets');
-        // no row labels here: the buttons say what each row does
-        var pl = control(pc, 'load', '');
-        UI.presetSel = pl.c.appendChild(make('select'));
-        UI.presetSel.setAttribute('aria-label', L.presets || 'Presets');
-        UI.presetLoad = pl.c.appendChild(make('button', 'btn', L.load || 'Load'));
-        UI.presetDel = pl.c.appendChild(make('button', 'btn', L.del || 'Delete'));
-        UI.presetLoad.type = UI.presetDel.type = 'button';
-        UI.presetNote = pc.appendChild(make('div', 'note'));
-        var ps = control(pc, 'saveas', '');
+        // ONE ROW FOR PRESETS (Simon 2026-12-10: "could we actually use the one menu to load delete and save to exisiing
+        // ones?", "create seems wastefull to have two"): the name box with the presets' list (js/sqdsp_combo.js, shared with
+        // the classic page), on the player's current preset; Load and Delete act on the preset named there, Save saves it
+        // (asking first over one that is there) or makes a new one. No row label: the buttons say what each does.
+        var ps = control(pc, 'preset', '');
         UI.presetName = ps.c.appendChild(make('input'));
         UI.presetName.type = 'text';
         UI.presetName.placeholder = L.presetName || 'Preset name';
         UI.presetName.setAttribute('aria-label', L.presetName || 'Preset name');
-        UI.presetSave = ps.c.appendChild(make('button', 'btn', L.saveAs || 'Save as'));
-        UI.presetSave.type = 'button';
+        UI.presetLoad = ps.c.appendChild(make('button', 'btn', L.load || 'Load'));
+        UI.presetDel = ps.c.appendChild(make('button', 'btn', L.del || 'Delete'));
+        UI.presetSave = ps.c.appendChild(make('button', 'btn', L.apply || 'Save'));
+        UI.presetLoad.type = UI.presetDel.type = UI.presetSave.type = 'button';
+        UI.presetNote = pc.appendChild(make('div', 'note'));
+        if (window.SqdspCombo) {
+            // its list the page's own kind (Simon 2026-12-10: "on web the Preset loader uses a different look to the other
+            // dropbox selectors so this should change to be like those"): a native select, as every other list here
+            UI.presetList = window.SqdspCombo.attach(UI.presetName, { names: function () { return PRESETS.map(function (p) { return p.name; }); },
+                label: L.presets || 'Presets', native: true,
+                onPick: function () { UI.presetName.dataset.typed = '1'; presetButtons(); } });
+        }
+        UI.presetName.addEventListener('input', function (e) { if (e.isTrusted) { UI.presetName.dataset.typed = '1'; } presetButtons(); });
         UI.presetLoad.addEventListener('click', loadPreset);
         UI.presetDel.addEventListener('click', deletePreset);
         UI.presetSave.addEventListener('click', savePreset);
-        UI.presetName.addEventListener('keydown', function (e) { if (e.key === 'Enter') { savePreset(); } });
-        // the classic page's help for both rows
-        tip(UI.presetSel, L.presetHelp);
-        tip(UI.presetName, L.presetHelp);
+        // (this Enter ends here: the question Save asks over a preset that is there takes the focus at once, and the same press
+        // would go on to its Update button)
+        UI.presetName.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.defaultPrevented) { e.preventDefault(); savePreset(); } });
+        tip(UI.presetName.closest('.sqdsp-combo') || UI.presetName, L.presetHelp);
 
         // DSP: its settings (on or off is at the top), the classic page's DSP tab in its order: preamp, ReplayGain (its
         // mode and gains shown while it is on), delay, balance, width, loudness (its level shown while it is on)
-        var cc = pane('dsp', L.dsp || 'DSP', L.dspHelp);
+        var cc = pane('dsp');
         cc.classList.add('controls');
         UI.dspOffNote = cc.appendChild(make('div', 'note dspoffnote'));
         UI.sliders = {};
@@ -694,7 +735,7 @@
         UI.rgSw = UI.rg.c.appendChild(switchButton(function (on) { change('ReplayGain.enabled', on ? 1 : 0); }));
         UI.rg.row.classList.add('sw-row');
         UI.rgOpts = cc.appendChild(make('div', 'opts'));
-        UI.rgMode = control(UI.rgOpts, 'rgmode', L.rgMode || 'Mode', null, true);
+        UI.rgMode = control(UI.rgOpts, 'rgmode', L.rgMode || 'Mode', L.rgModeHelp, true);
         UI.rgModeSeg = segment(UI.rgMode.c, [['3', L.rgSmart || 'Smart'], ['1', L.rgTrack || 'Track only'], ['2', L.rgAlbum || 'Album only']],
                                function (v) { change('ReplayGain.mode', Number(v)); });
         numberBox(UI.rgOpts, 'ReplayGain.fixed_gain', L.rgFixed || 'Fixed fallback gain (dB)', null, -20, 0, 0.1, -6);
@@ -711,7 +752,7 @@
         saveRow(cc, 'dsp');
 
         // Sample Rate Converter: off, PCM (its target and max rate) or DSD (its rate)
-        var sc = pane('src', L.src || 'Sample Rate Converter', L.srcHelp);
+        var sc = pane('src');
         sc.classList.add('controls');
         UI.srcOffNote = sc.appendChild(make('div', 'note dspoffnote'));
         UI.src = control(sc, 'src', L.convertTo || 'Convert to', L.srcHelp);
@@ -719,21 +760,21 @@
             change('Upsample', v === 'pcm' ? 'on' : v);
         });
         UI.upOpts = sc.appendChild(make('div', 'upopts'));
-        UI.target = control(UI.upOpts, 'target', L.target || 'Target rate', null, true);
+        UI.target = control(UI.upOpts, 'target', L.target || 'Target rate', L.upTargetHelp, true);
         UI.targetSeg = segment(UI.target.c, TARGETS.map(function (t) { return [t, TARGET_NAMES[t]]; }),
                                function (v) { change('UpsampleTarget', v); });
-        UI.max = control(UI.upOpts, 'max', L.max || 'Max rate', null, true);
-        UI.maxSeg = segment(UI.max.c, MAXRATES.map(function (m) { return [String(m), m ? rate(m) : (L.maxNone || 'No limit')]; }),
+        UI.max = control(UI.upOpts, 'max', L.max || 'Max rate', L.upMaxHelp, true);
+        UI.maxSeg = segment(UI.max.c, MAXRATES.map(function (m) { return [String(m), m ? rate(m) : (L.maxNone || 'DAC max')]; }),
                             function (v) { change('UpsampleMax', Number(v)); });
         // its filters (0.1.72.37, PCM's own): the engine takes every track to its target itself, up or down, by the one for
         // the track's rate; with the converter's PCM options, as DSD's are with its DSD ones (Simon 2026-11-05: "PCM
         // filters should also be on SRC and show when in PCM mode, Like they do for DSD")
         UI.filters = {};
-        filterGroups(UI.upOpts, [['UpsamplePCMFilterCD', L.filterCd || 'Filter, 44.1/48 kHz sources'],
-                                 ['UpsamplePCMFilterHiRes', L.filterHiRes || 'Filter, hi-res sources']], true);
+        filterGroups(UI.upOpts, [['UpsamplePCMFilterCD', L.filterCd || 'Filter, 44.1/48 kHz', L.filterCdHelp],
+                                 ['UpsamplePCMFilterHiRes', L.filterHiRes || 'Filter, HiRes', L.filterHiResHelp]], true);
         guideLink(UI.filters.UpsamplePCMFilterCD.parentNode, 'src');
         UI.dsdOpts = sc.appendChild(make('div', 'dsdopts'));
-        UI.dsdRate = control(UI.dsdOpts, 'dsdrate', L.dsdRate || 'DSD rate', null, true);
+        UI.dsdRate = control(UI.dsdOpts, 'dsdrate', L.dsdRate || 'DSD rate', L.upDsdRateHelp, true);
         UI.dsdRateSeg = segment(UI.dsdRate.c, DSD_RATES.map(function (r) { return [String(r), DSD_RATE_NAMES[r]]; }),
                                 function (v) { change('UpsampleDSDRate', Number(v)); });
         UI.dsdSrc = control(UI.dsdOpts, 'dsdsource', L.dsdSource || 'DSD sources', L.dsdSourceHelp, true);
@@ -745,12 +786,12 @@
         tip(UI.dsdSrcSeg.source, L.dsdSourceOwnHelp);
         tip(UI.dsdSrcSeg.untouched, L.dsdSourceLeaveHelp);
         // its filters: the engine takes every PCM track to 705.6k itself, by the one for the track's rate
-        filterGroups(UI.dsdOpts, [['UpsampleFilterCD', L.filterCd || 'Filter, 44.1/48 kHz sources'],
-                                  ['UpsampleFilterHiRes', L.filterHiRes || 'Filter, hi-res sources']], true);
+        filterGroups(UI.dsdOpts, [['UpsampleFilterCD', L.filterCd || 'Filter, 44.1/48 kHz', L.filterCdHelp],
+                                  ['UpsampleFilterHiRes', L.filterHiRes || 'Filter, HiRes', L.filterHiResHelp]], true);
         guideLink(UI.filters.UpsampleFilterCD.parentNode, 'src');
 
         // PCM Processing: the output (its resampler's filters are the converter's, on the SRC tab)
-        var pp = pane('pcm', L.pcmProc || 'PCM Processing Settings', L.pcmProcHelp);
+        var pp = pane('pcm');
         pp.classList.add('controls');
         UI.pcmOffNote = pp.appendChild(make('div', 'note dspoffnote'));
         UI.out = control(pp, 'output', L.output || 'Output', L.outputHelp);
@@ -759,37 +800,37 @@
         tip(UI.outSeg.PCM, L.outputWavHelp);   // WAV's 4 GB limit, on the WAV button
 
         // DSD Processing: the output (with the converter off), the decoder, the encoder
-        var dp = pane('dsd', L.dsdProc || 'DSD Processing Settings', L.dsdProcHelp);
+        var dp = pane('dsd');
         dp.classList.add('controls');
         UI.dsdOffNote = dp.appendChild(make('div', 'note dspoffnote'));
-        UI.dsdOutput = control(dp, 'dsdoutput', L.output || 'Output');
+        UI.dsdOutput = control(dp, 'dsdoutput', L.output || 'Output', L.dsdOutHelp);
         UI.dsdOutputSeg = segment(UI.dsdOutput.c, [['pcm', L.dsdToPcm || 'DSD to PCM'], ['dsd', L.dsdToDsd || 'DSD to DSD']],
                                   function (v) { change('DSDOut', v === 'dsd' ? 1 : 0); });
         dp.appendChild(make('div', 'grp', L.decoder || 'Decoder'));
-        UI.dsdCut = control(dp, 'dsdcutoff', L.dsdCutoff || 'Low-pass');
+        UI.dsdCut = control(dp, 'dsdcutoff', L.dsdCutoff || 'Low-pass', L.dsdCutoffHelp);
         UI.dsdCutSeg = segment(UI.dsdCut.c, DSD_CUTOFFS.map(function (h) { return [String(h), h ? rate(h) : (L.dsdNone || 'None')]; }),
                                function (v) { change('DSDCutoff', Number(v)); });
-        UI.dsdGain = control(dp, 'dsdgain', L.dsdGain || 'Gain');
+        UI.dsdGain = control(dp, 'dsdgain', L.dsdGain || 'Gain', L.dsdGainHelp);
         UI.dsdGainSeg = segment(UI.dsdGain.c, DSD_GAINS.map(function (g) { return [String(g), (g > 0 ? '+' : '') + g + ' dB']; }),
                                 function (v) { change('DSDGain', Number(v)); });
-        UI.dsdInt = control(dp, 'dsdintegrator', L.dsdIntegrator || 'Integrator');
+        UI.dsdInt = control(dp, 'dsdintegrator', L.dsdIntegrator || 'Integrator', L.dsdIntegratorHelp);
         UI.dsdIntSeg = segment(UI.dsdInt.c, DSD_INTEGRATORS.map(function (i) { return [i, integratorName(i)]; }),
                                function (v) { change('DSDIntegrator', v); });
         dp.appendChild(make('div', 'grp', L.encoder || 'Encoder'));
-        UI.dsdMod = control(dp, 'dsdoutmod', L.dsdOutMod || 'Modulator');
+        UI.dsdMod = control(dp, 'dsdoutmod', L.dsdOutMod || 'Modulator', L.dsdModHelp);
         UI.dsdModSeg = segment(UI.dsdMod.c, [['standard', L.dsdOutStandard || 'Standard'], ['clans', 'CLANS'],
                                              ['adaptive', L.dsdOutAdaptive || 'Adaptive']],
                                function (v) { change('DSDOutMod', v); });
         guideLink(UI.dsdMod.c, 'mod');
-        UI.dsdDsp = control(dp, 'dsdoutdsp', L.dsdOutDsp || 'DSP rate');
+        UI.dsdDsp = control(dp, 'dsdoutdsp', L.dsdOutDsp || 'DSP rate', L.dsdDspHelp);
         UI.dsdDspSeg = segment(UI.dsdDsp.c, DSD_DSP_RATES.map(function (r) {
-                                   return [r, r === '352800' ? 'DXD 352.8 kHz' : r === 'native' ? (L.dsdNative || 'Native') : rate(r)];
+                                   return [r, r === '352800' ? 'DXD' : r === 'native' ? (L.dsdNative || 'Native') : rate(r)];   // "DXD", as the classic page (Simon 2026-12-10: "DXD is enough")
                                }), function (v) { change('DSDOutDSP', v === 'native' ? v : Number(v)); });
 
         // PEQ (the classic page's equaliser): the response graph (Fox's own plotter and filter maths, sqdsp_graph.js and
         // sqdsp_peq_lib.js, so both pages draw the same curve), a type and Add, the bands, a filter file's import and
         // AutoEQ's headphone search
-        var pq = pane('peq', L.tabPeq || 'PEQ');
+        var pq = pane('peq');
         pq.classList.add('controls', 'peq');
         UI.peqOffNote = pq.appendChild(make('div', 'note dspoffnote'));
         UI.graphBox = pq.appendChild(make('div', 'graph hide'));
@@ -797,14 +838,11 @@
         UI.graphBox.classList.toggle('dark', document.documentElement.className !== 'lt');
         UI.graph = UI.graphBox.appendChild(make('div'));
         UI.graph.id = 'peqGraph';
-        var add = control(pq, 'peqadd', noColon(L.peqBands || 'PEQ Bands'), L.peqHelp);
-        UI.addType = 'peak';
-        UI.addSeg = segment(add.c, PEQ_TYPES.map(function (t) { return [t, typeName(t)]; }), function (v) {
-            UI.addType = v;
-            setSegment(UI.addSeg, v);
-        });
-        PEQ_TYPES.forEach(function (t) { tip(UI.addSeg[t], typeHelp(t)); });
-        setSegment(UI.addSeg, UI.addType);
+        // PEQ Bands' help with each type's (Simon 2026-12-10: "Took tip shoud run on PEQ Bands explaing the PEQ types")
+        var add = control(pq, 'peqadd', noColon(L.peqBands || 'PEQ Bands'),
+                          [L.peqHelp].concat(PEQ_TYPES.map(typeHelp)).filter(Boolean).join('\n\n'));
+        // no type buttons here (0.1.72.77, Simon: "Having the peq type twice seems on odd choice"): Add makes a peak and
+        // each band's own buttons change it (peqTakeDefaults, sqdsp_peq_lib.js), as on the classic page
         UI.addBtn = add.c.appendChild(make('button', 'btn', L.add || 'Add'));
         UI.addBtn.type = 'button';
         UI.addBtn.addEventListener('click', addBand);
@@ -816,7 +854,7 @@
         UI.filePick = UI.drop.appendChild(make('input', 'hide'));
         UI.filePick.type = 'file';
         UI.filePick.accept = '.txt,.wav,text/plain,audio/wav';
-        var choose = UI.drop.appendChild(make('button', 'btn', L.chooseFile || 'Choose REW or WAV File'));
+        var choose = UI.drop.appendChild(make('button', 'btn', L.chooseFile || 'Choose file'));
         choose.type = 'button';
         choose.addEventListener('click', function () { UI.filePick.click(); });
         UI.filePick.addEventListener('change', function () {
@@ -851,7 +889,7 @@
         UI.aeqInput.addEventListener('keydown', function (e) { if (e.key === 'Escape') { aeqShow([]); } });
 
         // Convolution (the classic page's): the room-correction impulse, which saves at once, and its strength
-        var cv = pane('conv', L.tabConv || 'Convolution', L.firHelp);
+        var cv = pane('conv');
         cv.classList.add('controls');
         UI.convOffNote = cv.appendChild(make('div', 'note dspoffnote'));
         UI.fir = control(cv, 'fir', noColon(L.firFile || 'Load FIR File'), L.firHelp);
@@ -862,11 +900,20 @@
         saveRow(cv, 'conv');
 
         // Crossfeed (the classic page's): saves at once
-        var xf = pane('xfeed', L.tabXfeed || 'Crossfeed', L.crossfeedHelp);
+        var xf = pane('xfeed');
         xf.classList.add('controls');
         UI.xfOffNote = xf.appendChild(make('div', 'note dspoffnote'));
-        UI.xf = control(xf, 'crossfeed', L.crossfeed || 'Crossfeed', L.crossfeedHelp);
-        UI.xfSeg = segment(UI.xf.c, XFEEDS.map(function (x) { return [x, XFEED_NAMES[x]]; }), function (v) { change('Crossfeed', v); });
+        // a Settings header over it (Simon 2026-12-10: "Crossfeed add a section header called Settings"); no label of its
+        // own ("Crossfield still has header and the buttons should be able to fit on one row?"): the five across the row;
+        // on a phone a dropdown instead ("on mobile it needs a selector like PEQ not buttons"), as a PEQ band's type
+        // (sqdsp_live.css)
+        tip(xf.appendChild(make('div', 'grp', L.xfeedSettings || 'Settings')), L.crossfeedHelp);
+        UI.xf = control(xf, 'crossfeed', '');
+        UI.xfSeg = segment(UI.xf.c, XFEEDS.map(function (x) { return [x, XFEED_NAMES[x]]; }), function (v) { change('Crossfeed', v); }, true);
+        UI.xfSel = UI.xf.c.appendChild(make('select', 'xfsel'));
+        UI.xfSel.setAttribute('aria-label', L.crossfeed || 'Crossfeed');
+        XFEEDS.forEach(function (x) { var o = UI.xfSel.appendChild(make('option', null, XFEED_NAMES[x])); o.value = x; });
+        UI.xfSel.addEventListener('change', function () { change('Crossfeed', UI.xfSel.value); });
 
         // support: Fox's Ko-fi and Simon's Buy Me a Coffee (Simon 2026-11-20), plain links, no outside script
         var sup = make('div', 'support');
@@ -882,7 +929,7 @@
         UI.exact.row.classList.add('sw-row');
         var saved = null;
         try { saved = window.localStorage.getItem('sqdsp-tab'); } catch (e) { saved = null; }
-        showTab(TAB || saved || 'presets');
+        showTab(TAB || saved || 'signal');
         renderControls();
         renderPresets();
         renderStatus();
@@ -892,7 +939,7 @@
     // the group. sub: the rows as sub-rows (the converter's options).
     function filterGroups(parent, groups, sub) {
         groups.forEach(function (g) {
-            var key = g[0], row = control(parent, key, g[1], null, sub), sel = row.c.appendChild(make('select', 'filter'));
+            var key = g[0], row = control(parent, key, g[1], g[2] || null, sub), sel = row.c.appendChild(make('select', 'filter'));
             var group = null;
             sel.setAttribute('aria-label', g[1]);
             FILTERS.forEach(function (f) {
@@ -916,8 +963,16 @@
     // Framed with settings not saved (Simon 2026-11-25: "when moving to guide ... ask user to save before moving"): the
     // click waits, Material's handler too, for the page's question (leaveGuard); answered, the same click again, which
     // Material and the browser then take. Standalone the guide is a new tab and the page stays: nothing is asked.
+    // the filter guide: at the row's end wider than a phone, on its label's line on a phone (a second link in the label;
+    // sqdsp_live.css), as the classic page has it
     function guideLink(parent, part) {
-        var a = parent.appendChild(make('a', 'guide', L.filterGuide || 'Filter guide'));
+        var a = guideLinkOne(parent, part, 'guide');
+        var row = parent.closest && parent.closest('.ctl'), k = row && row.querySelector(':scope > .k');
+        if (k) { guideLinkOne(k, part, 'guide guide-k'); }
+        return a;
+    }
+    function guideLinkOne(parent, part, cls) {
+        var a = parent.appendChild(make('a', cls, L.filterGuide || 'Filter guide'));
         a.href = '/plugins/SqueezeDSP/filters.html?v=' + encodeURIComponent(CFG.version || '') + '#' + part;
         if (!inFrame()) { a.target = '_blank'; }
         a.rel = 'noopener';
@@ -936,22 +991,38 @@
         try { return window.top !== window.self; } catch (e) { return true; }
     }
 
-    function familyName(f) {
-        return { kaiser: L.filterKaiser || 'Kaiser', gauss: L.filterGauss || 'Gaussian', halfband: L.filterHalfBand || 'Half-band',
-                 slow: L.filterSlow || 'Slow roll-off', nonring: L.filterNonRinging || 'Non-ringing' }[f] || f;
+    // SqueezeDSP fork (0.1.72.77): this page reloaded at another address (the interface switch) as MATERIAL replaces its frame,
+    // so its back arrow still closes the dialog (Simon 2026-12-10: "if I use materials back I am having to go back mulitple
+    // this should not happen"). Material counts a load at an address it did not ask for as a page opened from inside the
+    // frame, and its back then steps back through the browser's history, which a replace never added to: one press did
+    // nothing visible, or showed the first player again. Its dialog's own replace (navigate(url, true), iframe-dialog.js)
+    // marks the load as a replace (the classic page: sqdspReplace, sqdsp_utils.js). Outside Material's dialog: a plain replace.
+    function replaceFrame(url) {
+        try {
+            var dlg = window.frameElement && window.frameElement.id === 'embeddedIframe' && window.parent.document.getElementById('iframe-page');
+            var v = dlg && dlg.__vue__;
+            if (v && v.show && typeof v.navigate === 'function') { v.navigate(new URL(url, window.location.href).href, true); return; }
+        } catch (e) {}
+        window.location.replace(url);
     }
 
-    // a filter as the page names it: "Kaiser · Short · Linear", "Non-ringing"
-    function filterName(v) {
-        for (var i = 0; i < FILTERS.length; i++) {
-            var f = FILTERS[i];
-            if (f[0] !== v) { continue; }
-            var len = { short: L.filterShort || 'Short', medium: L.filterMedium || 'Medium', long: L.filterLong || 'Long',
-                        xlong: L.filterXLong || 'Extra-long' }[f[2]];
-            return [familyName(f[1]), len, FILTER_PHASE_NAMES[f[3]]].filter(Boolean).join(' · ');
-        }
-        return v;
+    // MATERIAL'S EXTRAS (Simon 2026-12-09: "The buttons are for oiur two views not extras that stays as it is"): opened
+    // from Material's Extras list, Material types the page 'extras' and draws its own player switch in the title, whose
+    // pick reloads this page with the address's player id swapped (iframe-dialog.js 760, 849, setPlayer 1156-1177); so
+    // there the page draws no player dropdown of its own and its address keeps its player. Material's player menu opens the
+    // same address (Plugin.pm postinitPlugin).
+    function materialExtras() {
+        try {
+            if (!window.frameElement || window.frameElement.id !== 'embeddedIframe') { return false; }
+            var dlg = window.parent.document.getElementById('iframe-page');
+            if (dlg && dlg.__vue__ && dlg.__vue__.page) { return dlg.__vue__.page === 'extras'; }
+            return !!window.parent.document.querySelector('#iframe-toolbar .v-toolbar__title.pointer');
+        } catch (e) { return false; }
     }
+
+    function familyName(f) { return SqdspPath.familyName(f, L); }
+
+    function filterName(v) { return SqdspPath.filterName(v, L); }
 
     function nameOf(id) {
         for (var i = 0; i < PLAYERS.length; i++) { if (PLAYERS[i].id === id) { return PLAYERS[i].name; } }
@@ -959,14 +1030,41 @@
     }
 
     // one tab shown, the last one used remembered in this browser
+    // Debug in the switches' row beside DSP and Exact length on every device (Simon 2026-12-09: "On desktop and tablet";
+    // 2026-12-10: "on mobile and portrait tablet" too)
+    function placeDebug() {
+        if (!UI || !UI.debug || !UI.swRow) { return; }
+        if (UI.debug.row.parentNode !== UI.swRow) { UI.swRow.appendChild(UI.debug.row); }
+    }
+
+    // the chosen button of a sliding row (sqdsp_live.css: a phone or a portrait screen) brought into the row's view, its
+    // row alone scrolled (never the page): centred where the row can scroll, nothing where it all fits
+    // MORE TABS THAT WAY (Simon 2026-12-10: "For a view that goes off page is it possible to indicate in some way?"; a fade
+    // and an arrow): where the row of tabs is wider than the screen, the end it runs past fades and shows an arrow, gone
+    // once scrolled to that end; the arrow moves the row along (most of a screen). Nothing shows where every tab fits.
+    // (the fade and arrow: js/sqdsp_width.js SqdspMore, shared with the classic page's tab row)
+    function moreTabs(bar) {
+        var holder = document.createElement('div');
+        holder.appendChild(bar);
+        return window.SqdspMore.wrap(bar, 'tabwrap');
+    }
+
+    // (one copy: js/sqdsp_width.js SqdspMore.inView, kept inside the row's ends)
+    function inView(el) {
+        if (window.SqdspMore) { window.SqdspMore.inView(el); }
+    }
+
     function showTab(key) {
-        if (!UI || !UI.panes[key]) { key = 'presets'; }
+        if (!UI || !UI.panes[key]) { key = 'signal'; }
         TAB = key;
+        if (key === 'presets') { showCurrentPreset(); }   // the Presets tab opens on the player's current preset
+        if (window.SqdspFill) { setTimeout(window.SqdspFill.fit, 0); }   // the new tab's card down to the support links
         Object.keys(UI.panes).forEach(function (k) {
             UI.panes[k].classList.toggle('on', k === key);
             UI.tabs[k].setAttribute('aria-selected', k === key ? 'true' : 'false');
         });
         try { window.localStorage.setItem('sqdsp-tab', key); } catch (e) {}
+        inView(UI.tabs[key]);
         if (key === 'peq') { drawGraphSoon(); }    // the graph has a size only while its tab shows
     }
 
@@ -1067,8 +1165,11 @@
         b.disabled = !!disabled;
     }
 
-    function segment(parent, options, onPick) {
-        var seg = make('div', 'seg');
+    // A ROW OF CHOICES (Simon 2026-12-10: "only two sizes of buttons and the rows use that size not mixed ... 3 buttons max on
+    // a row on phone"): two choices Wide buttons, three or more Small (sqdsp_live.css); more than three also a dropdown, the
+    // row's form on a phone (noSelect: a row with its own already, Crossfeed's and a PEQ band's type)
+    function segment(parent, options, onPick, noSelect) {
+        var seg = make('div', 'seg' + (options.length === 2 ? ' two' : '') + (options.length > 3 && !noSelect ? ' many' : ''));
         seg.setAttribute('role', 'radiogroup');
         var buttons = {};
         options.forEach(function (o) {
@@ -1085,6 +1186,12 @@
             seg.appendChild(b);
         });
         parent.appendChild(seg);
+        if (options.length > 3 && !noSelect) {
+            var sel = parent.appendChild(make('select', 'segsel'));
+            options.forEach(function (o) { var op = sel.appendChild(make('option', null, o[1])); op.value = o[0]; });
+            sel.addEventListener('change', function () { onPick(sel.value); });
+            seg.sqdspSel = sel;
+        }
         return buttons;
     }
 
@@ -1093,22 +1200,51 @@
             buttons[v].setAttribute('aria-checked', v === String(value) ? 'true' : 'false');
             buttons[v].disabled = !!(disabledValues && disabledValues.indexOf(v) >= 0);
         });
+        // the phone's dropdown of the same row (segment)
+        var first = buttons[Object.keys(buttons)[0]], sel = first && first.parentNode && first.parentNode.sqdspSel;
+        if (sel) {
+            sel.value = String(value);
+            [].forEach.call(sel.options, function (o) { o.disabled = !!(disabledValues && disabledValues.indexOf(o.value) >= 0); });
+        }
     }
 
     // ---------------------------------------------------------------- rendering
+    // A PLAYER'S MAC ADDRESS ON A LONG HOVER (Simon 2026-12-10: "I want a log hover option on each player to show its mac
+    // addrress ... its a useful reference to sdp settnigs as they are saved per mac addrress"): the mouse held on the Player
+    // dropdown 0.6 s shows the chosen player's address under it, in the help box both pages share (js/sqdsp_tip.js); none
+    // on touch (Simon 2026-12-10: "None on touch"). The classic page has the same (sqdsp_core.js).
+
+    // THE PLAYER, A DROPDOWN (Simon 2026-12-10: "revert to use selector menus for player ... if there is a player with a very
+    // long name buttons are not going to work"; the name shown cut short, never wrapped: sqdsp_live.css .picksel). Only
+    // where nothing else picks the player: in Material every way in is its Extras address, its own switch in the title
+    // (materialExtras; Plugin.pm postinitPlugin). The chosen player's address on a long hover, as the buttons had (macTip).
     function renderPick() {
+        var none = PLAYERS.length < 2 || materialExtras();
+        var card = $('pickcard');
+        if (card) { card.classList.toggle('hide', none); }
         var pick = $('pick');
         if (!pick) { return; }
-        pick.textContent = '';
-        var who = $('who');
-        if (who) { who.textContent = PID ? nameOf(PID) : ''; }
-        if (PLAYERS.length < 2) { return; }
+        if (none) { pick.textContent = ''; return; }
+        var sel = pick.querySelector('select');
+        if (!sel) {
+            pick.textContent = '';
+            sel = pick.appendChild(make('select', 'picksel'));
+            sel.setAttribute('aria-label', L.player || 'Player');
+            // changes waiting for Save asked first (leaveGuard); Cancel puts the dropdown back
+            sel.addEventListener('change', function () {
+                var to = sel.value;
+                // the page stays: the browser's question on a later way out is asked again (LEAVING back off)
+                leaveGuard(function () { LEAVING = false; select(to, true); schedule(0); }, function () { sel.value = PID || ''; });
+            });
+            window.SqdspTip.set(sel, function () { return PID || ''; }, 600);
+        }
+        sel.textContent = '';
         PLAYERS.forEach(function (p) {
-            var b = make('button', 'chip' + (p.id === PID ? ' on' : '') + (p.connected ? '' : ' off'), p.name);
-            b.type = 'button';
-            b.addEventListener('click', function () { select(p.id, true); schedule(0); });
-            pick.appendChild(b);
+            var o = make('option', p.connected ? '' : 'off', p.name);
+            o.value = p.id;
+            sel.appendChild(o);
         });
+        sel.value = PID || '';
     }
 
     // what the server will actually do with a stored value (Upsample::options, Configuration.pm)
@@ -1144,19 +1280,6 @@
         return v === 'on' ? 'pcm' : v === 'dsd' ? 'dsd' : 'off';
     }
 
-    // the targets the server writes under a limit and a max rate (Upsample::targets): the highest rate of each
-    // family at or below the lower of the two, so a change of output or max rate is named before the server is
-    // asked again; null with no limit known
-    function upRates(limit, max) {
-        var ceil = (max && (!limit || max < limit)) ? max : limit;
-        if (!ceil) { return null; }
-        var f44 = 44100, f48 = 48000;
-        while (f44 * 2 <= ceil) { f44 *= 2; }
-        while (f48 * 2 <= ceil) { f48 *= 2; }
-        if (f48 > ceil) { f48 = f44; }
-        return { f44: f44, f48: f48, top: Math.max(f44, f48) };
-    }
-
     function whyNoUpsample(can) {
         if (can.upWhy === 'reduced') { return L.noUpReduced || ''; }
         if (can.upWhy === 'nomax') { return L.noMax || ''; }
@@ -1180,6 +1303,7 @@
     }
 
     function renderControls() {
+        NOTE();
         if (!UI) { return; }
         renderNative();
         // what is stored, with what waits for Apply over it (Reset, a slider, a band)
@@ -1197,7 +1321,6 @@
         setSwitch(UI.dspSw, dspOn && can.dspOk, !can.dspOk);
         setSwitch(UI.exactSw, String(c.ExactLength) === '1', !can.dspOk);
         UI.exact.row.classList.toggle('dimmed', !(dspOn && can.dspOk));
-        UI.dsp.note.textContent = can.dspOk ? '' : (L.noDsp || '');
 
         // the Sample Rate Converter as the server runs it (effective): one it cannot run shows as off, and says why
         var e = effective(c, can);
@@ -1208,15 +1331,7 @@
         tip(UI.srcSeg.dsd, can.upDsdOk ? '' : noDsd);
         UI.upOpts.classList.toggle('hide', mode !== 'pcm');
         UI.dsdOpts.classList.toggle('hide', mode !== 'dsd');
-        var ur = upRates(e.limit, e.max), note = '';
-        if (mode === 'pcm') {
-            note = (e.target === 'fixed' && (ur || can.upFixed)) ? (L.fixed || '') + ' ' + rate(ur ? ur.top : can.upFixed)
-                 : can.upTargets ? (L.targets || '') + ' ' + (ur ? [ur.f44, ur.f48] : can.upTargets.split(',')).map(rate).join(' / ') : '';
-        }
-        // the choice stored that cannot run here: why
-        if (want === 'pcm' && mode !== 'pcm') { note = whyNoUpsample(can); }
-        if (want === 'dsd' && mode !== 'dsd') { note = noDsd; }
-        UI.src.note.textContent = note;
+        // no line saying why a control is greyed or overridden (Simon 2026-12-10: "still text over explaining This player does not take native DSD, With the DSP rate Native on DSD"); a greyed converter button keeps its why on hover
         setSegment(UI.targetSeg, e.target);
         setSegment(UI.maxSeg, String(e.max), MAXRATES.filter(function (m) { return m && e.limit && m > e.limit; }).map(String));
         setSegment(UI.dsdRateSeg, String(e.dsdrate));
@@ -1228,20 +1343,12 @@
         // PCM processing: the output (every track's but on the converter to DSD)
         var pcm = c.OutputFormat === 'PCM' && can.wavOk;
         setSegment(UI.outSeg, pcm ? 'PCM' : 'FLAC', can.wavOk ? [] : ['PCM']);
-        // a reduced stream overrides the output chosen here while it is due (Bitrate Limiting, or the app's own list)
-        UI.out.note.textContent = mode === 'dsd' ? ''
-            : can.outReduced
-            ? (can.outReduced === 'MP3' && can.outKbps ? fmt(L.reducedLimit || '%s', can.outKbps)
-                                                      : fmt(L.reducedApp || '%s', REDUCED[can.outReduced] || can.outReduced))
-            : (can.wavOk ? '' : (L.pcmNeeds || ''));
         UI.out.row.classList.toggle('overridden', mode === 'dsd');
 
         // DSD processing: the output, only with the converter off (Configuration::dsdOut); a player that cannot take DSD
         // gets PCM, and says why; the decoder; the encoder, as the plugin and the engine take them
         var dsdOutOn = can.dsdOutOk && dsdOut(c);
         setSegment(UI.dsdOutputSeg, dsdOutOn ? 'dsd' : 'pcm', can.dsdOutOk ? [] : ['dsd']);
-        UI.dsdOutput.note.textContent = (mode !== 'off' || can.dsdOutOk) ? ''
-            : (can.outReduced ? (L.dsdOutNoReduced || '') : (L.dsdOutNoDsf || ''));
         UI.dsdOutput.row.classList.toggle('overridden', mode !== 'off');
         setSegment(UI.dsdCutSeg, String(dsdCutoff(c)));
         setSegment(UI.dsdGainSeg, String(dsdGain(c)));
@@ -1255,7 +1362,6 @@
         // it untouched (the modulator is the PCM tracks' too)
         var leave = mode === 'dsd' && dsdSource(c) === 'untouched';
         [UI.dsdCut, UI.dsdGain, UI.dsdInt, UI.dsdDsp].forEach(function (r) { r.row.classList.toggle('overridden', leave); });
-        UI.dsdInt.note.textContent = native ? '' : (L.dsdNativeOnly || 'With the DSP rate Native');
 
         // what DSP on drives: dimmed while it is off, still editable, and the tabs that hold it say so
         // DSP tab: ReplayGain and loudness, their options shown only while they are on (as the classic page)
@@ -1270,13 +1376,15 @@
         // Crossfeed as the engine takes it (any case), else off
         var xv = String(c.Crossfeed == null ? '' : c.Crossfeed).toLowerCase();
         setSegment(UI.xfSeg, XFEEDS.indexOf(xv) >= 0 ? xv : 'off');
+        UI.xfSel.value = XFEEDS.indexOf(xv) >= 0 ? xv : 'off';
         // the engine's debug log, every player's
         setSwitch(UI.debugSw, !!can.debugLog, false);
         UI.reset.disabled = false;
 
-        // what DSP on drives: every tab but Presets dimmed while it is off, still editable, each saying so (the classic
-        // page's DSP-off panes)
-        ['dsp', 'src', 'pcm', 'dsd', 'peq', 'conv', 'xfeed'].forEach(function (k) { UI.panes[k].classList.toggle('dimmed', !dspOn); });
+        // what DSP on drives: every tab but Presets shows only "DSP is off for this player." while it is off (Simon
+        // 2026-12-10: "If the DSP is off nothing should show other than the message DSP is off for this player. same for
+        // all the menus"; sqdsp_live.css .dspoff), as the classic page's
+        ['dsp', 'src', 'pcm', 'dsd', 'peq', 'conv', 'xfeed'].forEach(function (k) { UI.panes[k].classList.toggle('dspoff', !dspOn); });
         [UI.dspOffNote, UI.srcOffNote, UI.pcmOffNote, UI.dsdOffNote, UI.peqOffNote, UI.convOffNote, UI.xfOffNote].forEach(function (n) {
             n.textContent = dspOn ? '' : (L.dspOffTab || '');
         });
@@ -1311,10 +1419,7 @@
         var v = String(c.DSDIntegrator == null ? '' : c.DSDIntegrator).replace(/^[ "]+|[ "]+$/g, '').toLowerCase();
         return DSD_INTEGRATORS.indexOf(v) >= 0 ? v : 'lin';
     }
-    function integratorName(i) {
-        return { lin: L.dsdIntLin || 'Linear', int: L.dsdIntInt || 'Intermediate', min: L.dsdIntMin || 'Minimum',
-                 nonring: L.filterNonRinging || 'Non-ringing' }[i] || i;
-    }
+    function integratorName(i) { return SqdspPath.integratorName(i, L); }
 
     function renderSliders() {
         if (!UI) { return; }
@@ -1364,6 +1469,8 @@
             UI.saveRows[a].classList.toggle('hide', !want[a]);
             UI.saveRows[a].lastChild.disabled = !want[a];
         });
+        // Reset's old row under the switches: only while its Save shows
+        if (UI.dspActs) { UI.dspActs.classList.toggle('hide', !want.top); }
     }
 
     // Reset (the classic page's LocalClearSettings): every DSP setting back to a new player's, SAVED AT ONCE (Simon
@@ -1464,10 +1571,22 @@
     // a band as Add makes it (the classic page's AddPEQBand: PEQ_BAND_DEFAULTS, sqdsp_peq_lib.js)
     function addBand() {
         if (!client() || typeof PEQ_BAND_DEFAULTS === 'undefined') { return; }
-        var list = editBands(), d = PEQ_BAND_DEFAULTS[UI.addType] || PEQ_BAND_DEFAULTS.peak;
-        list.push({ FilterType: UI.addType, Frequency: d.Frequency, Gain: d.Gain, Slope: d.Slope, SlopeType: d.SlopeType });
+        var list = editBands(), d = PEQ_BAND_DEFAULTS.peak;
+        list.push({ FilterType: 'peak', Frequency: d.Frequency, Gain: d.Gain, Slope: d.Slope, SlopeType: d.SlopeType });
         BAND = list.length - 1;
         renderControls();
+        graphToTop();
+    }
+    // THE GRAPH TO THE TOP AFTER ADD (Simon 2026-12-10: "when user press add should focus to the PEQ so graph is at top of
+    // screen"), as far as the page scrolls; the frame's own page only (scrollIntoView would move Material's too). The
+    // classic page: sqdsp_peq_ctl.js AddPEQBand.
+    // (in the next frame, after drawGraphSoon's: the graph is shown and sized there)
+    function graphToTop() {
+        (window.requestAnimationFrame || function (f) { return setTimeout(f, 16); })(function () {
+            var g = UI.graphBox;
+            if (!g || !g.offsetHeight) { return; }
+            window.scrollTo({ top: Math.max(0, window.pageYOffset + g.getBoundingClientRect().top - 8), behavior: 'smooth' });
+        });
     }
     function removeBand(i) {
         var list = editBands();
@@ -1482,8 +1601,9 @@
         var list = editBands(), f = list[i];
         if (!f) { return; }
         var wasShelf = /shelf/.test(String(f.FilterType).toLowerCase()), isShelf = /shelf/.test(t);
+        var took = typeof peqTakeDefaults === 'function' && peqTakeDefaults(f, t);   // still at Add's values: the new type's
         f.FilterType = t;
-        if (wasShelf !== isShelf && typeof peqShelfQToSlope === 'function') {
+        if (!took && wasShelf !== isShelf && typeof peqShelfQToSlope === 'function') {
             if (isShelf && f.SlopeType === 'Q') { f.SlopeType = 'slope'; f.Slope = peqShelfQToSlope(f.Slope, f.Gain); }
             else if (!isShelf && f.SlopeType === 'slope') { f.SlopeType = 'Q'; f.Slope = peqShelfSlopeToQ(f.Slope, f.Gain); }
         }
@@ -1517,7 +1637,7 @@
         }
         var waiting = has(PENDING, 'Filters');
         Array.prototype.forEach.call(UI.bands.querySelectorAll('.val'), function (v) { v.classList.toggle('pending', waiting); });
-        Array.prototype.forEach.call(UI.bands.querySelectorAll('input'), function (e) { e.disabled = !DATA; });
+        Array.prototype.forEach.call(UI.bands.querySelectorAll('input, select'), function (e) { e.disabled = !DATA; });
         drawGraphSoon();
     }
 
@@ -1528,10 +1648,18 @@
         head.appendChild(make('span', 'band-n', fmt(L.band || 'Band %s', i + 1)));
         var type = String(f.FilterType || 'peak').toLowerCase();
         if (PEQ_TYPES.indexOf(type) < 0) { type = 'peak'; }
-        var seg = segment(head, PEQ_TYPES.map(function (t) { return [t, typeName(t)]; }), function (v) { bandType(i, v); });
+        var seg = segment(head, PEQ_TYPES.map(function (t) { return [t, typeName(t)]; }), function (v) { bandType(i, v); }, true);
         PEQ_TYPES.forEach(function (t) { tip(seg[t], typeHelp(t)); });
         setSegment(seg, type);
-        var x = head.appendChild(make('button', 'btn x', '\u00d7'));
+        // a phone: the type as a dropdown, the buttons hidden (Simon 2026-12-10: "on both views on mobie lets have a dropdown
+        // selector for the PEQ type"; sqdsp_live.css), the types' help on PEQ Bands
+        var sel = head.appendChild(make('select', 'peqtype'));
+        sel.setAttribute('aria-label', fmt(L.band || 'Band %s', i + 1));
+        PEQ_TYPES.forEach(function (t) { var o = sel.appendChild(make('option', null, typeName(t))); o.value = t; });
+        sel.value = type;
+        sel.addEventListener('change', function () { bandType(i, sel.value); });
+        // (a Small button with its word, as the classic page's: one of the two button sizes, Simon 2026-12-10)
+        var x = head.appendChild(make('button', 'btn x', L.remove || 'Remove'));
         x.type = 'button';
         x.setAttribute('aria-label', fmt(L.band || 'Band %s', i + 1) + ': ' + (L.remove || 'Remove'));
         x.addEventListener('click', function () { removeBand(i); });
@@ -1602,7 +1730,10 @@
         var w = UI.graphBox.clientWidth;
         if (!w) { return; }
         try {
-            var plotter = new FrequencyResponsePlotter(w, Math.round(Math.max(200, Math.min(320, w * 0.45))));
+            // (wider than a phone the window's 24%, 200 to 300px (the plotter's least is 200), as the classic page's: the graph and a band fit on a desktop's
+            // screen, Simon 2026-12-10: "we need to be able to fit at least 1 band of peq on the screen like the orginal does")
+            var gh = window.innerWidth > 600 ? Math.round(Math.max(200, Math.min(300, window.innerHeight * 0.24))) : Math.round(Math.max(200, Math.min(320, w * 0.45)));
+            var plotter = new FrequencyResponsePlotter(w, gh);
             var responses = [], labels = [], data = { Client: { Filters: list } }, lr = null, pr = null;
             if (loudOn && typeof generateLoudnessCoefficients === 'function') {
                 lr = generateLoudnessCoefficients(num(loud.listening_level, 85));
@@ -1649,9 +1780,12 @@
             rd.onload = function () { loadEQText(String(rd.result || ''), file.name); };
             rd.readAsText(file);
         } else if (ext === 'wav') {
-            if (!window.confirm((L.wavAsk || 'Import the filter impulse response file:') + '\n' + file.name)) { return; }
-            rd.onload = function () { uploadWav(file.name, String(rd.result || '').split(',')[1] || '', false); };
-            rd.readAsDataURL(file);
+            ask((L.wavAsk || 'Import the filter impulse response file:') + '\n' + file.name,
+                [['load', L.load || 'Load'], ['cancel', L.cancel || 'Cancel']]).then(function (v) {
+                if (v !== 'load') { return; }
+                rd.onload = function () { uploadWav(file.name, String(rd.result || '').split(',')[1] || '', false); };
+                rd.readAsDataURL(file);
+            });
         } else {
             fileNote(L.fileType || 'Only a .txt (REW) or .wav (FIR) file');
         }
@@ -1664,7 +1798,12 @@
         if (typeof parseEQText !== 'function' || !client()) { return; }
         var parsed = parseEQText(text);
         if (!parsed.filters.length) { fileNote(fmt(L.fileNoFilters || '%s holds no filters', name)); return; }
-        if (!window.confirm((L.rewAsk || 'Load the settings:') + '\n' + text)) { return; }
+        var pid = PID;
+        ask((L.rewAsk || 'Load the settings:') + '\n' + text, [['load', L.load || 'Load'], ['cancel', L.cancel || 'Cancel']]).then(function (v) {
+            if (v === 'load' && pid === PID && client()) { useEQText(parsed, name); }
+        });
+    }
+    function useEQText(parsed, name) {
         PENDING.Filters = parsed.filters;
         PENDING.Preamp = parsed.preamp === null ? 0 : parsed.preamp;
         BAND = null;
@@ -1732,10 +1871,13 @@
             note.textContent = '';
             var name = AutoEQIndex.fileName(e, best.type === 'wav' ? 'wav' : 'txt');
             if (best.type === 'wav') {
-                if (!window.confirm((L.wavAsk || 'Import the filter impulse response file:') + '\n' + name)) { return; }
-                var rd = new FileReader();
-                rd.onload = function () { uploadWav(name, String(rd.result || '').split(',')[1] || '', true); };
-                rd.readAsDataURL(best.blob);
+                ask((L.wavAsk || 'Import the filter impulse response file:') + '\n' + name,
+                    [['load', L.load || 'Load'], ['cancel', L.cancel || 'Cancel']]).then(function (v) {
+                    if (v !== 'load') { return; }
+                    var rd = new FileReader();
+                    rd.onload = function () { uploadWav(name, String(rd.result || '').split(',')[1] || '', true); };
+                    rd.readAsDataURL(best.blob);
+                });
             } else {
                 best.blob.text().then(function (t) { loadEQText(t, name); });
             }
@@ -1748,135 +1890,31 @@
     // and rebuilding a select's options closes it if the user has it open.
     function renderPresets() {
         if (!UI) { return; }
-        var sel = UI.presetSel, c = client() || {};
-        var last = String(c.Last_preset || '');
-        var keep = sel.value;
-        var sig = PRESETS.map(function (p) { return p.path; }).join('\n');
-        if (sig === UI.presetSig && (keep || !PRESETS.length)) { return; }
-        UI.presetSig = sig;
-        sel.textContent = '';
-        PRESETS.forEach(function (p) {
-            var o = make('option', null, p.name);
-            o.value = p.path;
-            sel.appendChild(o);
-        });
-        var match = null;
-        PRESETS.forEach(function (p) { if (p.path === keep) { match = p.path; } });
-        if (!match) { PRESETS.forEach(function (p) { if (p.path === last || p.name === last) { match = p.path; } }); }
-        if (match) { sel.value = match; }
         var none = PRESETS.length === 0;
-        sel.disabled = UI.presetLoad.disabled = UI.presetDel.disabled = none;
+        showCurrentPreset();
+        if (UI.presetList && UI.presetList.refresh) { UI.presetList.refresh(); }   // the box's list (greyed while it was empty)
         UI.presetNote.textContent = none ? (L.noPresets || '') : '';
     }
 
+    // the Signal tab (Simon 2026-12-10: "Signal just has all the signal path to show DSP being applied"): the shared
+    // copy's words (js/sqdsp_path.js), the classic page's too
     function renderStatus() {
         if (!UI) { return; }
-        var st = STATUS || {}, now = st.now || {}, p = st.pipeline || {};
-        var mode = now.mode || 'stop';
-        UI.npState.textContent = mode === 'play' ? '' : (mode === 'pause' ? (L.paused || 'Paused') : (L.stopped || 'Not playing'));
-        UI.npTitle.textContent = now.title || '';
-        UI.npArtist.textContent = now.artist || '';
-
-        var rows = UI.rows;
-        function row(name, text) {
-            rows[name].v.textContent = text || '';
-            rows[name].row.classList.toggle('hide', !text);
-        }
-        // A pipeline runs while LMS streams its track: near a track's end it has finished (the whole
-        // track is with the player) and the server keeps its last figures (finished), and the next
-        // track's starts a few seconds before the change (next: that track, whose path is shown).
-        var ahead = !!(p.running && p.next);
-        var note = '';
-        if (!STATUS) {
-            note = '';
-        } else if (!p.running && !p.finished) {
-            // nothing said of a track fully sent or of the next one started (Simon 2026-11-05: "this is not something a
-            // user needs to see")
-            note = mode === 'play' ? (L.notInPath || '') : '';
-        }
-        UI.statusNote.textContent = note;
+        var v = SqdspPath.view(STATUS, L);
+        UI.npState.textContent = v.state;
+        UI.npTitle.textContent = v.title;
+        UI.npArtist.textContent = v.artist;
+        UI.statusNote.textContent = v.note;
         renderClip();
         tipRefresh();   // the clipping dots are new elements now
-
-        // figures: a running pipeline's, or a finished one's last (none when the page never saw it)
-        var figures = !!(STATUS && (p.running || p.finished) && p.stages);
-        // the engine's own speed (Status _engineSpeed), the one figure on every platform: how many times faster than real
-        // time it runs flat out, measured in the engine while it plays (0.1.72.46, its runs) or at its stream's start (its
-        // fill). Never a process's audio per CPU-second, which is no speed (ledger THE SPEED SHOWN IS ONE START'S FILL).
-        // The figure alone (Simon 2026-11-05: "remove all the text thats after the speed its not needed at all")
-        // (without its stages: a server with no /proc, the engine's report alone, Status _reportOnly)
-        var real = !!(STATUS && (p.running || p.finished)) && p.realtime !== undefined && p.realtime !== null;
-        if (real) {
-            UI.speed.textContent = fmt(L.realtime || '%sx realtime', speedText(p.realtime));
-            UI.speed.className = 'speed-v';
-        } else if (STATUS && p.running) {
-            UI.speed.textContent = L.measuring || 'Measuring...';
-            UI.speed.className = 'speed-v none';
-        } else {
-            UI.speed.textContent = '-';
-            UI.speed.className = 'speed-v none';
-        }
-
-        var track = ahead ? p.next : now, src = [];
-        if (track.type) { src.push(CODECS[track.type] || String(track.type).toUpperCase()); }
-        if (track.rate) { src.push(rate(track.rate)); }
-        if (track.bits) { src.push(track.bits + '-bit'); }
-        row('source', (mode !== 'stop' || p.running) ? src.join(' · ') : '');
-
-        if (figures) {
-            var r = p.resampler;
-            if (r && r.tool === 'engine') {
-                // the converter to DSD (0.1.72.33): the engine took the track up itself, by the filter for its rate
-                row('up', filterName(r.filter) + ' → ' + rate(r.target));
-            } else if (r && r.tool === 'decoder') {
-                // our engine's own DSD decode (0.3.13): its low-pass and gain, as the engine takes them (Status _dsdSettings)
-                var dd = [L.dsdDecoder || 'Our decoder',
-                          r.cutoff ? fmt(L.dsdLowpass || '%s low-pass', rate(r.cutoff)) : (L.dsdNoLowpass || 'no low-pass')];
-                if (r.gain) { dd.push((r.gain > 0 ? '+' : '') + r.gain + ' dB'); }
-                // native (the native round): its integrator, and the DSD rate it stays at
-                if (r.native) { dd.splice(1, 0, L.dsdNative || 'Native', integratorName(r.integrator)); }
-                row('up', fmt(L.dsdUp || 'DSD: %s', dd.join(' · ') + ' → ' + (r.native && DSD_RATE_NAMES[r.target] || rate(r.target))));
-            } else if (r) {
-                var u = [PHASE_NAMES[r.phase] || r.phase];
-                if (r.precision) { u.push(r.precision + '-bit'); }
-                if (r.passband) { u.push((Math.round(r.passband * 1000) / 10) + '%'); }
-                if (r.steep) { u.push(L.steep || 'steep'); }
-                var upText = u.join(' · ') + ' → ' + rate(r.target) + ' (' + (r.tool === 'sox' ? 'SoX' : 'soxr') + ')';
-                // DSD's own rule takes it to the target through soxr, Upsample on or off: said so, not read as Upsample
-                row('up', r.dsd ? fmt(L.dsdUp || 'DSD: %s', upText) : upText);
-            } else if (p.bypassed) {
-                // Upsample on, the track already at its target: the stream start skipped the resampler
-                row('up', fmt(L.bypassed || 'Bypassed: the track is already at %s', rate((p.dsp || {}).rate)));
-            } else {
-                row('up', L.off || 'Off');
-            }
-            var d = p.dsp || {};
-            // what the DSP works in: the engine decodes to 64-bit float and stays there on every route (its decoder,
-            // upsampler, filters and encoder); what it READS (d.bitsin: the source's bits, or soxr's 32-bit float) is
-            // not its precision, and the Source and SRC rows already name that
-            row('dsp', [(r && r.native && DSD_RATE_NAMES[d.rate]) || rate(d.rate), '64-bit ' + (L.float || 'float')].filter(Boolean).join(' · '));
-            var o = p.output || {};
-            if (o.format === 'DSF') {
-                // native DSD out: the engine writes the DSF, at the DSD rate and with the modulator it took (Status _dsdOut)
-                var mods = { standard: L.dsdOutStandard || 'Standard', clans: 'CLANS', adaptive: L.dsdOutAdaptive || 'Adaptive' };
-                row('out', ['DSF', DSD_RATE_NAMES[o.dsd] || rate(o.dsd), o.mod ? fmt(L.dsdOutModulator || '%s modulator', mods[o.mod] || o.mod) : '']
-                    .filter(Boolean).join(' · '));
-            } else {
-                // a reduced stream's encoder states a bitrate or a quality, not a depth
-                var oq = o.kbps ? o.kbps + ' kbps' : (o.quality !== undefined && o.quality !== null ? 'q' + o.quality : (o.bits || 24) + '-bit');
-                row('out', o.format ? [o.format + ' ' + oq, rate(o.rate)].filter(Boolean).join(' · ') : '');
-            }
-            // each stage's cost: its share of the server's whole CPU, every core, at real time (Simon 2026-11-05: "it needs
-            // to be overall cpu performance"); none without the audio or a count of the cores (no /proc: macOS, Windows).
-            // Never an 'x' per CPU-second, which would read as a second, slower speed
-            var cores = num(p.cores, 0), share = num(p.audio, 0) > 0 && cores > 0;
-            var stages = share ? (p.stages || []).map(function (s) {
-                return (ROLE_NAMES[s.role] || s.role) + ' ' + (100 * num(s.cpu, 0) / num(p.audio, 1) / cores).toFixed(1) + '%';
-            }).join(' · ') : '';
-            row('stages', stages ? stages + ' ' + (L.totalCpu || 'of total CPU at real time') : '');
-        } else {
-            ['up', 'dsp', 'out', 'stages'].forEach(function (n) { row(n, ''); });
-        }
+        UI.speed.textContent = v.speed;
+        UI.speed.className = v.speedNone ? 'speed-v none' : 'speed-v';
+        Object.keys(v.rows).forEach(function (name) {
+            UI.rows[name].v.textContent = v.rows[name];
+            UI.rows[name].row.classList.toggle('hide', !v.rows[name]);
+        });
+        // nothing to say (nothing playing): no empty block, no line under the speed
+        UI.pathRows.classList.toggle('hide', !Object.keys(v.rows).some(function (n) { return v.rows[n]; }));
     }
 
     // The clipping row (Simon 2026-11-03: "also want the clipping indicator in signal path"): the last finished track's
@@ -1916,9 +1954,10 @@
     }
 
     // ---------------------------------------------------------------- presets
+    // the preset named in the box (one menu for Load, Delete and Save), or null for a name that is no preset
     function selectedPreset() {
-        var v = UI && UI.presetSel.value;
-        for (var i = 0; i < PRESETS.length; i++) { if (PRESETS[i].path === v) { return PRESETS[i]; } }
+        var v = UI && UI.presetName ? UI.presetName.value.trim() : '';
+        for (var i = 0; i < PRESETS.length; i++) { if (PRESETS[i].name === v) { return PRESETS[i]; } }
         return null;
     }
 
@@ -1935,22 +1974,57 @@
             PENDING = {};
             // as the classic page does: remember it, and save, which re-opens the stream through it
             change('Last_preset', p.path);
+            if (UI && UI.presetName) { UI.presetName.value = p.name; delete UI.presetName.dataset.typed; presetButtons(); }
         }).catch(function (e) {
             var el = $('err');
             if (el) { el.textContent = e.message; }
         });
     }
 
+    // THE PLAYER'S CURRENT PRESET by name (its Last_preset: a path after a Load, a name after a Save; else its Preset), in
+    // the name box unless a name is being typed there (Simon 2026-12-10: "It should also default to show current saved
+    // preset for that player when on that section"); never "<name>.preset.json"
+    function presetNameOf(v) { return String(v || '').split(/[\\/]/).pop().replace(/\.preset\.json$/i, ''); }
+    function currentPreset() {
+        var c = client() || {}, v = String(c.Last_preset || c.Preset || '');
+        return /^(none|-)?$/i.test(v) ? '' : presetNameOf(v);
+    }
+    function showCurrentPreset() {
+        if (!UI || !UI.presetName) { return; }
+        var box = UI.presetName;
+        if (!box.dataset.typed && document.activeElement !== box) { box.value = currentPreset(); }
+        presetButtons();
+    }
+    // Load and Delete for a preset that is there, Save for any name
+    function presetButtons() {
+        if (!UI || !UI.presetName) { return; }
+        var name = UI.presetName.value.trim();
+        UI.presetLoad.disabled = UI.presetDel.disabled = !selectedPreset();
+        UI.presetSave.disabled = !name;
+    }
+
+    // SAVE, A NEW PRESET OR ONE THAT IS THERE: over one that is there asked first ("Ask first"), Update / Cancel
     function savePreset() {
         var name = UI ? UI.presetName.value.trim() : '';
+        if (!name || /[\\/]/.test(name) || !PID || !DATA) { if (UI) { UI.presetName.focus(); } return; }
+        // (a name in other capitals is that preset: on a Mac or Windows server the two are one file; 2026-12-11)
+        var low = name.toLowerCase(), there = null;
+        PRESETS.forEach(function (p) { if (p.name === name || (!there && p.name.toLowerCase() === low)) { there = p.name; } });
+        if (!there) { savePresetNow(name); return; }
+        ask(fmt(L.updateAsk || 'Update the preset %s?', there), [['update', L.update || 'Update'], ['cancel', L.cancel || 'Cancel']]).then(function (v) {
+            if (v === 'update') { savePresetNow(there); }
+        });
+    }
+    function savePresetNow(name) {
         var pid = PID;
-        if (!name || /[\\/]/.test(name) || !pid || !DATA) { return; }
+        if (!pid || !DATA) { return; }
         DATA.Client.Last_preset = name;
         GEN++;
         save().then(function (ok) {
             if (!ok || pid !== PID) { return; }
             return rpc(pid, ['squeezedsp.saveas', 'preset:' + name]).then(function () {
-                UI.presetName.value = '';
+                delete UI.presetName.dataset.typed;
+                UI.presetName.value = name;
                 NEED.presets = true;
                 NEED.settings = true;
                 schedule(0);
@@ -1964,8 +2038,14 @@
     function deletePreset() {
         var p = selectedPreset(), pid = PID;
         if (!p || !pid) { return; }
-        if (!window.confirm(fmt(L.delAsk || 'Delete the preset %s?', p.name))) { return; }
+        ask(fmt(L.delAsk || 'Delete the preset %s?', p.name), [['del', L.del || 'Delete', 'danger'], ['cancel', L.cancel || 'Cancel']]).then(function (v) {
+            if (v === 'del' && pid === PID) { removePreset(p, pid); }
+        });
+    }
+    function removePreset(p, pid) {
         rpc(pid, ['squeezedsp.deletepreset', 'preset:' + p.path]).then(function () {
+            // the current preset deleted: the server forgets it, and so does the name box
+            if (UI && UI.presetName && UI.presetName.value.trim() === p.name) { UI.presetName.value = ''; delete UI.presetName.dataset.typed; }
             NEED.presets = true;
             NEED.settings = true;
             schedule(0);
@@ -1977,72 +2057,8 @@
 
     // ---------------------------------------------------------------- help on hover
     // Simon 2026-11-16: "Tool tips dont seem to be working in the new interface". The help was the browser's own title
-    // tooltip, which never showed for him (in Material's frame); the classic page's, drawn by the page, does. So the page
-    // draws this one too: one box, shown a moment after the pointer rests on an element with data-tip (tip()), under
-    // it (above it near the window's foot), kept inside the window. A greyed button takes no pointer
-    // (.seg button:disabled), so its why is found among the children of what is under the pointer, by position.
-    var TIP = { box: null, el: null, quiet: null, x: -1, y: -1, timer: null };
-    var TIP_DELAY = 200;
-
-    function tipTarget(node, x, y) {
-        if (!node || node.nodeType !== 1) { return null; }
-        var el = node.closest('[data-tip]');
-        if (el) { return el; }
-        var kids = node.querySelectorAll('[data-tip]');
-        for (var i = 0; i < kids.length; i++) {
-            var r = kids[i].getBoundingClientRect();
-            if (r.width && x >= r.left && x < r.right && y >= r.top && y < r.bottom) { return kids[i]; }
-        }
-        return null;
-    }
-    function tipHide() {
-        clearTimeout(TIP.timer);
-        TIP.el = null;
-        if (TIP.box) { TIP.box.classList.remove('on'); }
-    }
-    function tipShow(el) {
-        var b = TIP.box, m = 8;
-        TIP.el = el;
-        b.textContent = el.dataset.tip;
-        b.classList.add('on');
-        var r = el.getBoundingClientRect(), w = b.offsetWidth, h = b.offsetHeight;
-        var top = r.bottom + 6;
-        if (top + h > window.innerHeight - m) { top = Math.max(m, r.top - h - 6); }
-        b.style.left = Math.max(m, Math.min(r.left, window.innerWidth - w - m)) + 'px';
-        b.style.top = top + 'px';
-    }
-    function tipAt(node, x, y) {
-        TIP.x = x; TIP.y = y;
-        var el = tipTarget(node, x, y);
-        if (el !== TIP.quiet) { TIP.quiet = null; }
-        if (el && el === TIP.quiet) { return; }
-        if (el === TIP.el) { return; }
-        tipHide();
-        if (!el) { return; }
-        TIP.el = el;
-        TIP.timer = setTimeout(function () { if (TIP.el === el && el.isConnected && el.dataset.tip) { tipShow(el); } }, TIP_DELAY);
-    }
-    // a redraw may have replaced what the pointer rests on, or changed its help: look again where it is
-    function tipRefresh() {
-        if (!TIP.box || TIP.x < 0) { return; }
-        var on = TIP.box.classList.contains('on');
-        var el = tipTarget(document.elementFromPoint(TIP.x, TIP.y), TIP.x, TIP.y);
-        if (!el || el === TIP.quiet) { tipHide(); return; }
-        if (on) { tipShow(el); return; }
-        if (el !== TIP.el) { tipAt(el, TIP.x, TIP.y); }
-    }
-    function tipStart() {
-        TIP.box = document.body.appendChild(make('div', 'tipbox'));
-        TIP.box.setAttribute('role', 'tooltip');
-        document.addEventListener('mouseover', function (e) { tipAt(e.target, e.clientX, e.clientY); });
-        document.addEventListener('mousemove', function (e) { tipAt(e.target, e.clientX, e.clientY); });
-        // out of the window: nothing under the pointer any more
-        document.addEventListener('mouseout', function (e) { if (!e.relatedTarget) { TIP.x = -1; TIP.quiet = null; tipHide(); } });
-        // a press puts it away, and it stays away until the pointer leaves that element
-        document.addEventListener('mousedown', function (e) { TIP.quiet = tipTarget(e.target, e.clientX, e.clientY); tipHide(); }, true);
-        window.addEventListener('scroll', tipHide, true);
-        window.addEventListener('blur', tipHide);
-    }
+    // tooltip, which never showed for him (in Material's frame). The page's own box instead, on elements with data-tip
+    // (tip()): js/sqdsp_tip.js, shared with the classic page.
 
     // ---------------------------------------------------------------- start
     // Back to Material: only when standalone. Framed, Material's own dialog has its close, and
@@ -2067,6 +2083,14 @@
     // Classic interface (Simon 2026-11-20: the user's choice of one interface, and a way back to classic): the choice
     // saved on the server (squeezedsp.interface), then the classic page for this player, inside Material's skin when
     // Material frames this page
+    // the wiki: Material's info icon at the top bar's right (Simon 2026-12-10: "We have the material info icon to show the
+    // wiki this replaces the ?"), as on the classic page
+    var wiki = $('wiki');
+    if (wiki) {
+        tip(wiki, L.wiki || 'Help');
+        wiki.setAttribute('aria-label', L.wiki || 'Help');
+        wiki.addEventListener('click', function () { window.open('https://github.com/SimonArnold002/SqueezeDSP/wiki', '_blank'); });
+    }
     var toClassicBtn = $('classic');
     if (toClassicBtn) {
         toClassicBtn.textContent = L.classicUi || 'Classic interface';
@@ -2077,7 +2101,7 @@
                 rpc('', ['squeezedsp.interface', 'set:classic']).then(function () {
                     var base = '/';
                     try { if (framed && /^\/material(\/|$)/.test(window.top.location.pathname)) { base = '/material/'; } } catch (e) {}
-                    window.location.replace(base + 'plugins/SqueezeDSP/index.html' + (PID ? '?player=' + encodeURIComponent(PID) : ''));
+                    replaceFrame(base + 'plugins/SqueezeDSP/index.html' + (PID ? '?player=' + encodeURIComponent(PID) : ''));
                 }, function (e) {
                     LEAVING = false;
                     toClassicBtn.disabled = false;
@@ -2095,8 +2119,14 @@
         e.returnValue = '';
     });
     window.addEventListener('resize', function () { drawGraphSoon(); });
+    // a page the browser kept and shows again (Safari's back-forward cache) comes back as it was left, a button greyed by a
+    // request it never heard from included: loaded afresh instead
+    window.addEventListener('pageshow', function (e) { if (e.persisted) { window.location.reload(); } });
 
-    tipStart();
+    window.SqdspTip.start();
+    trackForMaterial();
+    // the open tab's card down to the support links (js/sqdsp_width.js SqdspFill)
+    if (window.SqdspFill) { window.SqdspFill.start(function () { return document.querySelector('.tabpane.on'); }, 'minHeight'); }
     build();
     poll();
 

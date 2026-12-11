@@ -24,13 +24,24 @@ html.lt {
 }
 * { box-sizing: border-box; }
 body { margin: 0; padding: var(--gap); background: var(--bg); color: var(--fg);
-       font: clamp(14px, 1vw, 16px)/1.45 Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+       font: var(--std-font-size, 15px)/1.45 Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+/* (the text Material's own size, as the classic page's, Simon 2026-12-10: "15px, Material's"; it was clamp(14px, 1vw, 16px)) */
 .wrap { max-width: 900px; margin: 0 auto; }
+/* as wide whether it scrolls or not, as the classic page (js/sqdsp_width.js measures a scrollbar that takes room into
+   --sqdsp-sb; 0 on a touch screen) */
+html { width: calc(100vw - var(--sqdsp-sb, 0px)); }
+/* Material's own scrollbar (its style.css ::-webkit-scrollbar, 10px; the colours it copies into the frame, Page.pm), as
+   Material gives the classic page in its frame: the two pages then keep the same room for it and sit in the same place
+   (Simon 2026-12-10: "classic and web are still very different sizes on the width"; the classic page's was 10px, this
+   page's floated over it: 5px apart, measured at 1280 and 1920). A touch screen draws none (below). */
+::-webkit-scrollbar { width: 10px; height: 10px; background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb-color, rgba(128, 128, 128, 0.5)); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover-color, rgba(128, 128, 128, 0.7)); }
+::-webkit-scrollbar-thumb:vertical { min-height: 64px; border-left: 2px solid var(--bg); border-right: 2px solid var(--bg); }
+::-webkit-scrollbar-thumb:horizontal { min-width: 64px; border-top: 2px solid var(--bg); border-bottom: 2px solid var(--bg); }
+::-webkit-scrollbar-thumb:active { background: var(--accent); }
 
-.top { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
-h1 { font-size: clamp(17px, 1.4vw, 22px); margin: 0; font-weight: 600; }
-.sub { color: var(--dim); font-size: 0.86em; }
-.who { color: var(--fg); font-size: 0.95em; }
+.top { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); display: inline-block; align-self: center; }
 .dot.live { background: var(--ok); }
 .dot.err  { background: var(--bad); }
@@ -40,12 +51,10 @@ h1 { font-size: clamp(17px, 1.4vw, 22px); margin: 0; font-weight: 600; }
 .err { color: var(--bad); font-size: 0.9em; min-height: 0; margin-bottom: 6px; }
 .err:empty { display: none; }
 
-.pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+/* hidden until the first round of reads has drawn (Page.pm's head, sqdsp_live.js done) */
+html.sqdsp-wait .wrap { visibility: hidden; }
+.pick { margin-bottom: 12px; }
 .pick:empty { display: none; }
-.chip { padding: 4px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card);
-        color: var(--fg); font: inherit; font-size: 0.92em; cursor: pointer; }
-.chip.on { border-color: var(--accent); color: var(--accent); }
-.chip.off { opacity: 0.55; }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
         padding: var(--gap); margin-bottom: 12px; }
@@ -75,15 +84,18 @@ h1 { font-size: clamp(17px, 1.4vw, 22px); margin: 0; font-weight: 600; }
 /* controls */
 /* rows divided by a line ABOVE each, so a hidden row after the last (Apply) leaves no stray line */
 .ctl { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
-.card > .ctl:first-child, .card > h2 + .ctl { border-top: 0; }
+.card > .ctl:first-child { border-top: 0; }
 .ctl > .k { flex: 0 0 clamp(92px, 11vw, 140px); color: var(--fg); }
 .ctl > .k:empty { display: none; }
 .ctl > .c { flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ctl .note { flex: 1 1 100%; margin: 0; }
-.sub-ctl { padding-left: clamp(0px, 3vw, 24px); }
 .sub-ctl > .k { color: var(--dim); }
 .hide { display: none !important; }
 .dimmed { opacity: 0.55; }
+/* DSP off: a DSP tab shows its note alone, no heading (Simon 2026-12-10: "nothing should show other than the message DSP is
+   off for this player. same for all the menus"; sqdsp_live.js toggles .dspoff) */
+.tabpane.dspoff > :not(.dspoffnote) { display: none !important; }
+.tabpane.dspoff > .dspoffnote { margin: 0; }
 
 .sw { position: relative; width: 44px; height: 24px; border-radius: 12px; border: 0; padding: 0; cursor: pointer;
       background: var(--line); flex: 0 0 auto; transition: background .15s; }
@@ -92,24 +104,25 @@ h1 { font-size: clamp(17px, 1.4vw, 22px); margin: 0; font-weight: 600; }
 .sw[aria-checked="true"] { background: var(--accent); }
 .sw[aria-checked="true"]::after { left: 23px; }
 .sw:disabled { opacity: 0.4; cursor: default; }
-.sw:focus-visible, .seg button:focus-visible, .btn:focus-visible, .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sw:focus-visible, .seg button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
-.seg button { border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--fg);
-              font: inherit; font-size: 0.92em; padding: 5px 11px; cursor: pointer; }
-.seg button:last-child { border-right: 0; }
+.seg button { background: transparent; color: var(--fg); font: inherit; font-size: 0.92em; cursor: pointer; }
+/* Crossfeed's five, no label, on one row (Simon 2026-12-10: "the buttons should be able to fit on one row?"), at their
+   own widths as every other choice */
+.ctl[data-k="crossfeed"] .seg { flex-wrap: nowrap; }
+/* Crossfeed on a phone: a dropdown, the buttons hidden (Simon 2026-12-10: "on mobile it needs a selector like PEQ not
+   buttons as they are not working"), as a PEQ band's type */
+.ctl[data-k="crossfeed"] .xfsel { display: none; }
+@media (max-width: 560px) {
+  .ctl[data-k="crossfeed"] .seg { display: none; }
+  .ctl[data-k="crossfeed"] .xfsel { display: block; flex: 1 1 0; min-width: 0; width: 100%; }
+}
 .seg button[aria-checked="true"] { background: var(--accent); color: #fff; }
 html.lt .seg button[aria-checked="true"] { color: #fff; }
 /* a greyed button takes no pointer: what is under it gets the hover, and the page finds the button's why by position */
 .seg button:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
 
-/* help on hover, drawn by the page (sqdsp_live.js, tipShow): Material's tooltip look in both themes, over everything,
-   never in the pointer's way */
-.tipbox { position: fixed; z-index: 1000; display: none; left: 0; top: 0; max-width: min(340px, calc(100vw - 16px));
-          padding: 6px 10px; border-radius: 4px; background: rgba(97,97,97,0.95); color: #fff;
-          font-size: 13px; line-height: 1.4; white-space: pre-line; pointer-events: none;
-          box-shadow: 0 2px 6px rgba(0,0,0,0.35); }
-.tipbox.on { display: block; }
+/* help on hover: the box both pages share, its look in js/sqdsp_tip.js */
 
 .range { flex: 1 1 180px; min-width: 120px; accent-color: var(--accent); }
 .val { flex: 0 0 auto; min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; color: var(--dim);
@@ -151,9 +164,10 @@ html.lt .seg button[aria-checked="true"] { color: #fff; }
 /* the page's own question (sqdsp_live.js, ask): over everything, the tooltip included, in the middle of the window */
 .askback { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center;
            padding: 16px; background: rgba(0,0,0,0.5); }
-.askbox { max-width: min(420px, 100%); padding: 18px 20px; border-radius: 6px; background: var(--card); color: var(--fg);
-          box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
-.askmsg { margin: 0 0 16px; font-weight: 600; }
+.askbox { max-width: min(420px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; padding: 18px 20px;
+          border-radius: 6px; background: var(--card); color: var(--fg); box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+/* a filter file's text as written (its lines), scrolled when long */
+.askmsg { margin: 0 0 16px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; min-height: 0; }
 .askbtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .btn.danger { color: var(--bad); border-color: var(--bad); }
 .btn.small { padding: 2px 10px; font-size: 0.84em; }
@@ -163,19 +177,45 @@ html.lt .seg button[aria-checked="true"] { color: #fff; }
 
 select, input[type="text"] { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
                              border-radius: 4px; padding: 5px 8px; min-width: 0; }
-.presets .c select { flex: 1 1 140px; }
-.c select.filter { flex: 1 1 220px; max-width: 100%; }
+/* one row for presets (Simon 2026-12-10: "use the one menu to load delete and save"): the name box as wide as the classic
+   page's (290px at most), Load, Delete, Save; on a phone the box the row's width, the three buttons sharing the line under it */
+.presets .c { flex-wrap: wrap; gap: 8px; }
+.presets .c > .sqdsp-combo { flex: 0 1 var(--sqdsp-drop-w); }
+.presets .c > .sqdsp-combo > input { width: 100%; }
+.presets .c > .btn:disabled { opacity: 0.45; cursor: default; }
+@media (max-width: 600px) {
+  .presets .c > .sqdsp-combo { flex: 1 0 100%; }
+  .presets .c > .btn { flex: 1 1 0; min-width: 0; }
+}
+.c select.filter { flex: 0 1 var(--sqdsp-drop-w); width: var(--sqdsp-drop-w); max-width: 100%; }
+/* ONE DROPDOWN SIZE ON A DEVICE, BOTH PAGES (Simon 2026-12-11: "on the same device they are all the same size";
+   t/browser/dropdown_sizes.py): every dropdown 34px tall; 290px wide on a tablet or a computer, every filter's name whole (Simon's pick over 240; the filters and the FIR
+   file filled the row, 658px on a computer); on a phone the row's width (the player's too), a PEQ band's type on its own
+   line under the band's name and Remove. The classic page: sqdsp_all.css, the same sizes */
+:root { --sqdsp-drop-w: 290px; }
+select { height: var(--sqdsp-btn-h); box-sizing: border-box; }
+@media (max-width: 600px) {
+  .c select.filter { flex: 1 1 100%; width: 100%; }
+}
 /* the filter guide's link beside a choice (0.1.72.59) */
 .c a.guide { color: var(--accent); font-size: 0.9em; white-space: nowrap; text-decoration: none; }
 .c a.guide:hover, .c a.guide:focus-visible { text-decoration: underline; }
 .presets .c input { flex: 1 1 140px; }
 
 /* support links at the foot: Fox's Ko-fi, Simon's Buy Me a Coffee */
-.support { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 4px 2px 12px; }
+.support { display: flex; gap: 10px; }
 .support .btn { text-decoration: none; }
-#classic { padding: 5px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--accent);
-           font: inherit; font-size: 0.92em; cursor: pointer; margin-left: auto; }
-#classic + #back { margin-left: 0; }
+#classic { border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--accent);
+           font: inherit; cursor: pointer; }
+/* the top bar's right (Simon 2026-12-10: "Reset moves to the right"): Material's info icon (the wiki), Reset, Back alone */
+.top .topright { margin-left: auto; display: flex; align-items: center; gap: 8px; align-self: center; }
+.top .topright #back { margin-left: 0; }
+/* the info icon beside Classic View, a clear 20px from it as on the classic page (Simon 2026-12-10: "not too close") */
+.top > .info { align-self: center; margin-left: 6px; }
+.top .topright #back:empty { display: none; }
+.top .info { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
+             border: 0; border-radius: 50%; background: transparent; color: var(--fg); opacity: 0.8; cursor: pointer; }
+.top .info:hover, .top .info:focus-visible { background: rgba(128, 128, 128, 0.2); opacity: 1; }
 
 /* a phone: a label over its control, except a switch, which stays beside its label; the
    signal path keeps its two columns, narrower */
@@ -188,13 +228,22 @@ select, input[type="text"] { font: inherit; color: var(--fg); background: var(--
 
 /* the settings' tabs (Simon 2026-11-03): one row on a wide screen, two rows of four on a phone; one card shown */
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 4px 0 12px; }
+/* the player, a dropdown (Simon 2026-12-10: "selector menus for player"), as Load preset's list; a long name cut short */
+.picksel { width: min(var(--sqdsp-drop-w), 100%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) { .picksel { width: 100%; } }   /* (one dropdown size: a phone's row width) */
+/* the tabs' heading, DSP Engine (Simon 2026-12-10), as a card's heading reads, in line with the cards' text */
+.enginehead { font-size: 0.82em; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim);
+              margin: 6px 0 2px; padding: 0 var(--gap); }
+/* Clipping's own card above the tabs (the signal path's last row, the rest in the Signal tab): one row, no line over it */
+.clipcard .rows { border-top: 0; }
+.clipcard .row { padding: 0; }
 .tab { flex: 0 0 auto; padding: 9px 14px; border: 0; border-bottom: 2px solid transparent; background: transparent;
        color: var(--dim); font: inherit; font-size: 0.92em; cursor: pointer; white-space: nowrap; text-align: center; }
 .tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
 .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tabpane { display: none; }
 .tabpane.on { display: block; }
-.tabpane > h2 + .note:empty + .ctl { border-top: 0; }
+.tabpane > .note:first-child + .ctl { border-top: 0; }   /* no heading: the first row has no line over it */
 @media (max-width: 560px) {
   .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 2px; }
   .tab { padding: 9px 2px; }
@@ -204,7 +253,6 @@ select, input[type="text"] { font: inherit; color: var(--fg); background: var(--
 .grp + .ctl { border-top: 0; }
 /* a choice the converter overrides while it is on: dimmed, its note still readable */
 .ctl.overridden > .k, .ctl.overridden > .c { opacity: 0.55; }
-.note.classic a { color: var(--accent); }
 
 /* the clipping row: the last track's peak and a dot per track, coloured as the classic page's peak bars */
 .clip { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -226,9 +274,17 @@ html.lt .pk.low { background: rgba(0,0,0,0.22); }
 .bands { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 4px; }
 .band { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
 .band-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* a band's type: buttons, and on a phone a dropdown (Simon 2026-12-10: "on both views on mobie lets have a dropdown selector
+   for the PEQ type they dont fit on mobile and looks messy") */
+.band-h .peqtype { display: none; }
+@media (max-width: 560px) {
+  .band-h .seg { display: none; }
+  .band-h .peqtype { display: block; order: 3; flex: 1 0 100%; min-width: 0; }   /* (one dropdown size: its own line, the row's width) */
+  /* (and the row as wide as every other: no frame at a band's sides, a line over each, as the classic page's bands have none) */
+  .band { border-width: 1px 0 0; border-radius: 0; padding-left: 0; padding-right: 0; }
+}
 .band-n { font-weight: 600; min-width: 4.5em; }
 .band .x { margin-left: auto; padding: 2px 10px; color: var(--bad); border-color: var(--line); }
-.band .ctl:first-of-type { border-top: 1px solid var(--line); }
 .drop { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; padding: 14px; margin: 6px 0;
         border: 1px dashed var(--line); border-radius: 6px; color: var(--dim); font-size: 0.9em; text-align: center; }
 .drop.over { border-color: var(--accent); color: var(--accent); }
@@ -244,3 +300,177 @@ html.lt .pk.low { background: rgba(0,0,0,0.22); }
   .band .ctl > .k { flex-basis: 100%; }
   .val .num { width: 5em; }
 }
+
+/* ONE SLIDING ROW where they do not all fit (Simon 2026-12-09: "Player buttons and the menu selectors need to be on a
+   sliding row for mobile or portrait views where they cant fit all on"): on a phone or any portrait screen the tabs keep
+   one row, swiped sideways; the one chosen is brought into view (sqdsp_live.js inView). The player is a dropdown
+   (2026-12-10). */
+@media (max-width: 560px), (orientation: portrait) {
+  .tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+          -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: 0 0 auto; padding: 9px 12px; }
+}
+/* more tabs past an end (sqdsp_live.js moreTabs): that end fades into the page and shows an arrow */
+.tabwrap { position: relative; }
+.tabwrap > .tabs { margin-bottom: 12px; }
+.tabmore { display: none; position: absolute; top: 0; bottom: 13px; width: 40px; padding: 0; border: 0; color: var(--fg);
+           cursor: pointer; align-items: center; z-index: 2; }
+.tabmore.l { left: 0; justify-content: flex-start; background: linear-gradient(to right, var(--bg) 45%, transparent); }
+.tabmore.r { right: 0; justify-content: flex-end; background: linear-gradient(to left, var(--bg) 45%, transparent); }
+.tabwrap.more-l > .tabmore.l, .tabwrap.more-r > .tabmore.r { display: flex; }
+
+/* the player's dropdown in a card headed Player, as every other heading (Simon 2026-12-09: "Line up Player properly as its
+   offset, also ensure spacing is same as other menu headings") */
+.pickcard .pick { margin-bottom: 0; }
+/* the switches' row (Simon 2026-12-09: "On desktop and tablet we need to move Exact length and debug to same row as DSP
+   on/off"; 2026-12-10, a phone and a portrait tablet too): DSP, Exact length and Debug side by side on every device,
+   each its label then its switch */
+.swrow > .ctl:first-child { border-top: 0; }
+.swrow { display: flex; flex-wrap: wrap; align-items: center; column-gap: 28px; }
+.swrow > .ctl { flex: 0 0 auto; border-top: 0; flex-wrap: nowrap; }
+.swrow > .ctl > .k, .swrow > .ctl.sw-row > .k { flex: 0 0 auto; }
+.swrow > .ctl > .c { flex: 0 0 auto; }
+.swrow > .ctl > .note:empty { display: none; }
+/* a phone: three labels beside their switches do not fit a narrow phone, so each label sits over its own switch, the three
+   spread across the row, as on the classic page */
+@media (max-width: 560px) {
+  .swrow { flex-wrap: nowrap; justify-content: space-between; column-gap: 8px; }
+  .swrow > .ctl { flex-direction: column; align-items: flex-start; gap: 4px; }
+}
+
+
+/* the support links pinned to the window's foot, as on the classic page (Simon 2026-12-10: "should be on the page footer so
+   they alway appear there", then "Pinned, always on screen"); the page keeps their room below its last card */
+:root { --foot: 44px; }
+body { padding-bottom: calc(var(--foot) + 8px); }
+.support { position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; height: var(--foot); margin: 0; padding: 0 10px;
+           box-sizing: border-box; justify-content: center; align-items: center; flex-wrap: nowrap;
+           background: var(--bg); border-top: 1px solid var(--line); }
+.support .btn { white-space: nowrap; }
+@media (max-width: 420px) {
+  .support { gap: 6px; padding: 0 6px; }
+  .support .btn { padding: 4px 8px; font-size: 12px; }
+}
+
+/* a touch screen: no scrollbar drawn or kept room for (Simon 2026-12-10: "check both views for rendering width as they are
+   not the same"): a phone's own floats over the page, but Material's scrollbar style in the frame can take 10px from the
+   page's width; touch scrolling is unchanged. The same on both pages, so both are 12px from each side. */
+@media (pointer: coarse) {
+  ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+  html { scrollbar-width: none; }
+}
+
+/* ONE INSET, BOTH PAGES (Simon 2026-12-10: "They still do not match width switching between them its clearly obvious"):
+   everything the eye follows 16px in from each side of the content box, on this page and the classic one, at every width
+   (t/browser/landmarks_match.py): a card's text (its 1px border + 15px), the DSP Engine heading, and the top bar, whose
+   Classic View now starts where the labels' text does and whose Reset ends where Clear Log does (the box's edges before;
+   the cards' text was 13px in on a phone, 21px on a desktop) */
+:root { --sqdsp-in: 16px; }
+.card { padding-left: 15px; padding-right: 15px; }
+.enginehead { padding-left: var(--sqdsp-in); padding-right: var(--sqdsp-in); }
+.top { padding-left: var(--sqdsp-in); padding-right: var(--sqdsp-in); }
+/* the controls from the classic page's column wider than a phone (Simon 2026-12-10: "They still do not match ... switching
+   between them"): its label cell is 15% of the box and its controls start 15% + 14px in; here a row is the box less the
+   card's 2x(1px + 15px), so the label takes 15% of the row less 9px and the 12px gap (measured before: the controls 168px
+   into the box on a desktop, the classic page's 149px; 120 and 133 on a tablet) */
+@media (min-width: 601px) { .ctl > .k, .row .k { flex: 0 0 calc(15% - 9px); } }
+/* THE SWITCHES IN THE SAME PLACES ON BOTH PAGES wider than a phone (Simon 2026-12-10: "Yes match those"; the classic
+   page's spacing, "DSP" on both): from the labels' text edge DSP at 0 (its switch at 52), Exact length at 200 (302),
+   Debug at 395 (452); each label a fixed width (40, 90, 45px) and 12px to its switch, so the text's own width on either
+   page moves nothing (t/browser/landmarks_match.py). Measured before: classic DSP (Off/On) 0 / 102, Exact 200 / 297,
+   Debug 395 / 452; the SqueezeDSP page 0 / 38, 110 / 199, 271 / 323. */
+@media (min-width: 601px) {
+  .swrow { column-gap: 0 !important; }
+  .swrow > .ctl { gap: 0 !important; }
+  .swrow > .ctl[data-k="dsp"] { flex: 0 0 200px; }
+  .swrow > .ctl[data-k="exact"] { flex: 0 0 195px; }
+  .swrow > .ctl[data-k="dsp"] > .k { flex: 0 0 52px !important; }
+  .swrow > .ctl[data-k="exact"] > .k { flex: 0 0 102px !important; }
+  .swrow > .ctl[data-k="debuglog"] > .k { flex: 0 0 57px !important; }
+  .swrow > .ctl > .k { white-space: nowrap; margin: 0; padding: 0; }
+}
+/* ... and on a phone (label over switch, DSP at the left, Debug ending where Clear Log does): each a fixed width (DSP 44,
+   Exact length 92, Debug 44px, a label wider than its switch running past it), so Exact length sits in the same place on
+   both pages (measured: 154 here, 157 there, from the label's own width) */
+@media (max-width: 600px) {
+  .swrow > .ctl { overflow: visible; }
+  .swrow > .ctl[data-k="dsp"], .swrow > .ctl[data-k="debuglog"] { flex: 0 0 44px !important; width: 44px; }
+  .swrow > .ctl[data-k="exact"] { flex: 0 0 92px !important; width: 92px; }
+  .swrow > .ctl > .k { white-space: nowrap; }
+}
+
+/* the preset name box (js/sqdsp_combo.js, its native form): a select's frame and arrow under the box, as this page's other
+   lists; its names in the colours of the others', the frame marked while typing */
+.sqdsp-combo-sel option { color: var(--fg); background: var(--bg); }
+.sqdsp-combo.native > input:focus { outline: none; }
+.sqdsp-combo.native:focus-within > .sqdsp-combo-sel { border-color: var(--accent); }
+
+/* ONE VERTICAL LAYOUT, BOTH PAGES (Simon 2026-12-10: "The views still do not line up between web and classic", "Web's
+   cards"): the cards' top and bottom padding 16px at every width (it was clamp(12px, 1.6vw, 20px)), the page's top 12px,
+   so the classic page can take the same places (sqdsp_all.css, t/browser/landmarks_match.py) */
+body { padding-top: 12px; }
+.card { padding-top: 16px; padding-bottom: 16px; }
+
+/* TWO BUTTON SIZES, BOTH PAGES (Simon 2026-12-10: "only have two sizes of buttons and the rows use that size not mixed"):
+   Small 106 x 34px (three across a phone's row), Wide 163 x 34px (two across), the same on every screen; the top bar's
+   Classic View and Reset and Clipping's Clear Log are Small (they were 104 x 32, 65 x 34, 75 x 24) */
+:root { --sqdsp-btn-s: 106px; --sqdsp-btn-w: 163px; --sqdsp-btn-h: 34px; }
+#classic, #topacts button, .clipcard .btn.small {
+  width: var(--sqdsp-btn-s); height: var(--sqdsp-btn-h); min-width: 0; padding: 0 8px; margin: 0;
+  display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 0.92em; }
+.top { align-items: center; min-height: 34px; }
+/* the choice rows: separate buttons 8px apart, two choices Wide, three or more Small, one height; more than three a dropdown
+   on a phone (segment's .many and .segsel), as the classic page's rows */
+.seg { display: inline-flex; gap: 8px; border: 0 !important; border-radius: 0; overflow: visible; flex-wrap: nowrap; }
+.seg button { flex: 0 0 auto; width: var(--sqdsp-btn-s); height: var(--sqdsp-btn-h); box-sizing: border-box; padding: 0 6px;
+  border: 1px solid var(--line) !important; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg.two button { width: var(--sqdsp-btn-w); }
+.segsel { display: none; }
+@media (max-width: 600px) {
+  .seg.many { display: none !important; }
+  .segsel { display: block; width: 100%; height: var(--sqdsp-btn-h); }
+}
+/* the page's other buttons (Load, Delete, Save, Add, a tab's Save ...) Small; the support links are links */
+.btn:not(.small):not(.tabmore) { width: var(--sqdsp-btn-s); height: var(--sqdsp-btn-h); padding: 0 6px; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto; }
+.support .btn { width: auto !important; height: auto !important; }
+/* a phone narrower than 390px (2026-12-11, Simon's yes: three 106px buttons ran 14px past the card at 360px): a row's
+   buttons share its width, as the classic page's */
+@media (max-width: 389px) {
+  .seg { display: flex; width: 100%; }
+  .seg button, .seg.two button { flex: 1 1 0; width: auto; min-width: 0; }
+  .presets .c > .btn.btn:not(.small) { flex: 1 1 0; width: auto; min-width: 0; }
+}
+/* a sub-row's label at the labels' edge, as the classic page's (it was 0-24px in) */
+.sub-ctl { padding-left: 0 !important; }
+/* a dropdown in a row as tall as a button (34px), on both pages */
+.ctl select, .ctl input[type="text"] { height: var(--sqdsp-btn-h); box-sizing: border-box; }
+/* the filter guide at the row's end wider than a phone; on a phone on its label's line (the label's own link) */
+.c a.guide { margin-left: auto; }
+.k a.guide-k { display: none; color: var(--accent); font-size: 0.9em; white-space: nowrap; text-decoration: none; margin-left: 10px; font-weight: 400; }
+@media (max-width: 600px) { .c a.guide { display: none; } .k a.guide-k { display: inline; } }
+/* a number box as tall as a button */
+.val .num { height: var(--sqdsp-btn-h); box-sizing: border-box; }
+
+/* WHOLE-PIXEL LINES, BOTH PAGES (the two pages rounded 1.45 x 15px = 21.75 differently: rows drifted 1-2px apart down a tab):
+   a row's label 22px, a tab 20px, the DSP Engine heading and a group's heading 18px */
+.ctl > .k, .row .k { line-height: 22px; }
+.tab { line-height: 20px; }
+.enginehead, .grp { line-height: 18px; }
+
+/* THE TOP TWO CARDS COMPACT WIDER THAN A PHONE (Simon 2026-12-10: "Top two Grey boxes are too big on desktop/landscape your
+   wasting space at the top we need to be able to fit at least 1 band of peq on the screen like the orginal does"): the
+   switches' and Clipping's cards 52px each, their row in the middle (they were 74 and 68), as the classic page's */
+@media (min-width: 601px) {
+  .card.dspbar, .card.clipcard { height: 52px; padding-top: 0 !important; padding-bottom: 0 !important; display: flex; flex-direction: column; justify-content: center; }
+  .card.dspbar .swrow > .ctl { padding-top: 0; padding-bottom: 0; }
+  .card.clipcard .rows, .card.clipcard .row { padding: 0 !important; margin: 0 !important; }
+}
+/* a PEQ band's rows compact wider than a phone, as the classic page's (43px, they were 51): the graph and one band fit
+   above the support links on a 1280 x 800 screen */
+@media (min-width: 601px) { .band .ctl { padding-top: 4px !important; padding-bottom: 4px !important; } }
+/* the graph, PEQ Bands and the first band where the classic page has them wider than a phone (the graph 1px over its row,
+   the band straight under the PEQ Bands row; they were 10px and 6px apart) */
+@media (min-width: 601px) { .tabpane .graph { margin-bottom: 1px !important; } .tabpane .bands { margin-top: 0 !important; } }
+@media (min-width: 601px) { .card.clipcard .row { align-items: center !important; } .card.clipcard .row > * { align-self: center !important; } }   /* (Clipping's label, verdict and Clear on the card's middle line, as the classic page's) */
