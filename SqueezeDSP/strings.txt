@@ -30,7 +30,7 @@ PLUGIN_SQUEEZEDSP_OUTPUT
 
 PLUGIN_SQUEEZEDSP_OUTPUT_HELP
 	EN	FLAC 24-bit: works with every player.
-		PCM (WAV 24-bit): for a player that reads a WAV header (squeezelite with -W).
+		WAV 24-bit: for a player that reads a WAV header (squeezelite with -W).
 
 PLUGIN_SQUEEZEDSP_OUTPUT_WAV_HELP
 	EN	A WAV stream stops at 4 GB, so long tracks at high rates won't fit:
@@ -115,7 +115,7 @@ PLUGIN_SQUEEZEDSP_WIKI
 	EN	Help
 
 PLUGIN_SQUEEZEDSP_XFEED_SETTINGS
-	EN	Settings
+	EN	Crossfeed Levels
 
 PLUGIN_SQUEEZEDSP_LIVE_TAB_PCM
 	EN	PCM
@@ -298,12 +298,6 @@ PLUGIN_SQUEEZEDSP_LIVE_AEQ_FAILED
 PLUGIN_SQUEEZEDSP_LIVE_AEQ_INDEX_FAILED
 	EN	The AutoEQ list could not be read
 
-PLUGIN_SQUEEZEDSP_LIVE_CLASSIC_UI
-	EN	Classic View
-
-PLUGIN_SQUEEZEDSP_NEW_UI
-	EN	New View
-
 PLUGIN_SQUEEZEDSP_DEBUG_LOG
 	EN	Debug
 
@@ -315,10 +309,10 @@ PLUGIN_SQUEEZEDSP_LIVE_CLIPPING
 	EN	Clipping
 
 PLUGIN_SQUEEZEDSP_LIVE_CLIP_NONE
-	EN	None: last track's peak %s
+	EN	None: peak %s
 
 PLUGIN_SQUEEZEDSP_LIVE_CLIP_YES
-	EN	Clipped: last track's peak %s
+	EN	Clipped: peak %s
 
 PLUGIN_SQUEEZEDSP_LIVE_CLIP_HISTORY
 	EN	The last tracks' peaks, oldest first

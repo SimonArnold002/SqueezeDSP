@@ -20,8 +20,8 @@
    stream (UI_Functions::saveallCommand seeks 0.5 s on) and a slider moves many times.
 
    PARITY (0.1.72.57, Simon 2026-11-20: "We need to ensure interface parity"): every setting the
-   classic page has is here, with its help on hover. The user picks one interface (the plugin's pref
-   interface): the Classic interface button switches to the classic page for good. */
+   classic page had is here, with its help on hover. The ONE interface since 2026-12-12 (Simon: "We are
+   using our view only": the classic page, its switch and its pref removed). */
 (function () {
     'use strict';
 
@@ -166,7 +166,7 @@
                             UpsamplePCMFilterCD: 'short-int80', UpsamplePCMFilterHiRes: 'short-lin' };
     // the settings' tabs, in Simon's order (2026-11-03: "Presets first then DSP, then the rest as they are")
     // Signal first (Simon 2026-12-10: "this is the first button")
-    var TABS = ['signal', 'presets', 'dsp', 'src', 'pcm', 'dsd', 'peq', 'conv', 'xfeed'];
+    var TABS = ['signal', 'presets', 'dsp', 'src', 'pcm', 'dsd', 'peq', 'conv', 'xfeed', 'debug'];
     var TAB = null;         // the tab shown
     // DSD out's DSP rate (DSDOutDSP): DXD, 176.4k, or native, a DSF's own DSD rate (Configuration::dsdNative); native's
     // integrator (DSDIntegrator), the engine's names
@@ -372,10 +372,40 @@
         return Promise.resolve();
     }
 
+    // THE FIRST ROUND (2026-12-12, Simon: "optomise the loading of the UI"): the players first (they name the player),
+    // then its settings, the presets and impulse files, the clipping log and the status ALL AT ONCE, not one after another:
+    // the page shows once all are in (sqdsp-wait), so it waited for five round trips in a row (on a phone's Wi-Fi each one
+    // costs). Every later round is as before, one request at a time. A step that fails is put back for the next round.
+    var FIRST_ROUND = true;
+    function firstRound() {
+        var now = Date.now();
+        function step(name) {
+            for (var i = 0; i < STEPS.length; i++) {
+                if (STEPS[i][0] !== name) { continue; }
+                NEED[name] = false;
+                T[name] = now;
+                return STEPS[i][2]().then(null, function (e) { NEED[name] = true; throw e; });
+            }
+            return Promise.resolve();
+        }
+        return step('players').then(function () {
+            if (!PID) { return null; }
+            var problem = null;
+            function keep(e) { if (!problem) { problem = e; } }
+            return Promise.all([step('settings').catch(keep), step('presets').catch(keep), step('logs').catch(keep), loadStatus().catch(keep)])
+                .then(function () { if (problem) { throw problem; } });
+        });
+    }
+
     function poll() {
         if (inFlight) { schedule(); return; }
         inFlight = true;
         var problem = null;
+        if (FIRST_ROUND) {
+            FIRST_ROUND = false;
+            firstRound().then(function () { done(true); }, function (e) { done(false, e && e.message); });
+            return;
+        }
         Promise.resolve().then(function () { return housekeeping(false); })
             .catch(function (e) { problem = e; })
             .then(function () { return PID ? loadStatus() : null; })
@@ -582,17 +612,13 @@
         // DSP on or off, first, so every tab has it (Simon 2026-11-05: "The DSP on button needs to move to top of UI so
         // its availble on each page like the classic menu"); its settings stay on the DSP tab
         var db = make('div', 'card dspbar');
-        // the switches' row (Simon 2026-12-09: "On desktop and tablet we need to move Exact length and debug to same row as
-        // DSP on/off"; 2026-12-10, a phone and a portrait tablet too): DSP, Exact length and Debug side by side (placeDebug)
+        // the switches' row, its own card (Simon 2026-12-12: "Change DSP so its says DSP Engine, and this row section has its
+        // own grey card"): DSP Engine alone (Debug and Exact length on the Debug tab, 2026-12-12)
         UI.swRow = db.appendChild(make('div', 'swrow'));
         db = UI.swRow;
-        UI.dsp = control(db, 'dsp', L.dsp || 'DSP', L.dspHelp);
+        UI.dsp = control(db, 'dsp', L.dspEngine || 'DSP Engine', L.dspHelp);
         UI.dspSw = UI.dsp.c.appendChild(switchButton(function (on) { change('Bypass', on ? 0 : 1); }));
-        // "Exact length" (Simon 2026-12-10: "we can remove track from exact track lenght in all views"; the player's own, Simon 2026-11-15): beside the DSP switch, dimmed while the DSP is off
-        UI.exact = control(db, 'exact', L.exact || 'Exact length', L.exactHelp);
-        UI.exactSw = UI.exact.c.appendChild(switchButton(function (on) { change('ExactLength', on ? 1 : 0); }));
         UI.dsp.row.classList.add('sw-row');
-        UI.exact.row.classList.add('sw-row');
         db = db.parentNode;
         // Reset, on every tab: every DSP setting back to a new player's; at the top bar's right, as the classic page's
         // (Simon 2026-12-10: "Reset moves to the right"; Page.pm #topacts, emptied first as each build makes its own).
@@ -607,13 +633,6 @@
         UI.saveRows = {};
         saveRow(acts, 'top');
         app.appendChild(db);
-
-        // the engine's debug log (Simon 2026-11-20: a switch, not a hand edit of the engine's config): every player's,
-        // saved at once; in the switches' row (placeDebug)
-        UI.debug = control(UI.swRow, 'debuglog', L.debugLog || 'Debug', L.debugLogHelp);
-        UI.debugSw = UI.debug.c.appendChild(switchButton(setDebug));
-        UI.debug.row.classList.add('sw-row');
-        placeDebug();
 
         // Clipping stays above the tabs (Simon 2026-12-10: "leave clipping where it is"), its own card; the rest of the
         // signal path is the Signal tab's (below)
@@ -633,6 +652,9 @@
         UI.clearLog.type = 'button';
         UI.clearLog.addEventListener('click', clearLog);
         app.appendChild(cl);
+        // Clipping first, DSP Engine under it, on a portrait screen (Simon 2026-12-12: "Move clipping to top and the DSP Engine
+        // row below it on Portrait"); the landscape layout places each by its grid area
+        app.insertBefore(cl, UI.swRow.parentNode);
 
         // the settings, a tab per category (Simon 2026-11-03: "for this view we need tabs per settings category",
         // "Presets first then DSP, then the rest as they are"); the last one used comes back
@@ -641,12 +663,13 @@
         UI.tabs = {};
         UI.panes = {};
         var names = { signal: L.tabSignal || 'Signal', presets: L.presets || 'Presets', dsp: L.tabDsp || 'DSP', src: L.tabSrc || 'SRC', pcm: L.tabPcm || 'PCM',
-                      dsd: L.tabDsd || 'DSD', peq: L.tabPeq || 'PEQ', conv: L.tabConv || 'Convolution', xfeed: L.tabXfeed || 'Crossfeed' };
+                      dsd: L.tabDsd || 'DSD', peq: L.tabPeq || 'PEQ', conv: L.tabConv || 'Convolution', xfeed: L.tabXfeed || 'Crossfeed', debug: L.debugLog || 'Debug' };
         // the short names' full ones, on hover (Simon: "use SRC for SampleRateConverter and leave the others as PCM and DSD"),
         // then the help the tab's heading had (Simon 2026-12-10: "move tooltips to the buttons"; no headings under them)
         function both(name, help) { return [name, help].filter(Boolean).join('\n'); }
         var titles = { signal: L.path || 'Signal path', dsp: L.dspHelp, src: both(L.src, L.srcHelp), pcm: both(L.pcmProc, L.pcmProcHelp),
-                       dsd: both(L.dsdProc, L.dsdProcHelp), peq: L.peqHelp, conv: L.firHelp, xfeed: L.crossfeedHelp };
+                       dsd: both(L.dsdProc, L.dsdProcHelp), peq: L.peqHelp, conv: L.firHelp, xfeed: L.crossfeedHelp,
+                       debug: L.debugLogHelp };   // (the Debug tab: Debug's help, 2026-12-12)
         // PEQ: the PEQ Bands label's help, its heading having had none (Simon 2026-12-10: "PEQ has lost its tooltip")
         TABS.forEach(function (t) {
             var b = make('button', 'tab', names[t]);
@@ -658,9 +681,6 @@
             bar.appendChild(b);
             UI.tabs[t] = b;
         });
-        // the tabs under a heading, DSP Engine (Simon 2026-12-10: "We give it a heading called DSP Engine that this row lives
-        // under")
-        app.appendChild(make('h2', 'enginehead', L.dspEngine || 'DSP Engine'));
         app.appendChild(moreTabs(bar));
         // no heading under the tab buttons on any tab: it repeated the button (Simon 2026-12-10: "remove all the immediate
         // headings under the buttons as its a repeat of the buttons"); its help is the tab button's (titles, above)
@@ -795,7 +815,7 @@
         pp.classList.add('controls');
         UI.pcmOffNote = pp.appendChild(make('div', 'note dspoffnote'));
         UI.out = control(pp, 'output', L.output || 'Output', L.outputHelp);
-        UI.outSeg = segment(UI.out.c, [['FLAC', 'FLAC 24-bit'], ['PCM', 'PCM (WAV 24-bit)']],
+        UI.outSeg = segment(UI.out.c, [['FLAC', 'FLAC 24-bit'], ['PCM', 'WAV 24-bit']],
                             function (v) { change('OutputFormat', v); });
         tip(UI.outSeg.PCM, L.outputWavHelp);   // WAV's 4 GB limit, on the WAV button
 
@@ -903,12 +923,11 @@
         var xf = pane('xfeed');
         xf.classList.add('controls');
         UI.xfOffNote = xf.appendChild(make('div', 'note dspoffnote'));
-        // a Settings header over it (Simon 2026-12-10: "Crossfeed add a section header called Settings"); no label of its
-        // own ("Crossfield still has header and the buttons should be able to fit on one row?"): the five across the row;
-        // on a phone a dropdown instead ("on mobile it needs a selector like PEQ not buttons"), as a PEQ band's type
-        // (sqdsp_live.css)
-        tip(xf.appendChild(make('div', 'grp', L.xfeedSettings || 'Settings')), L.crossfeedHelp);
-        UI.xf = control(xf, 'crossfeed', '');
+        // "Crossfeed Levels" the row's own label, the five beside it as every tab's first row (Simon 2026-12-12, option B
+        // from the examples: the heading over the buttons "doesnt line up or the buttons when switching view"); where the
+        // five do not fit beside it (a phone, a 1024 px landscape tablet) its dropdown instead ("on mobile it needs a
+        // selector like PEQ not buttons", sqdsp_live.css; fitRows)
+        UI.xf = control(xf, 'crossfeed', L.xfeedSettings || 'Crossfeed Levels', L.crossfeedHelp);
         UI.xfSeg = segment(UI.xf.c, XFEEDS.map(function (x) { return [x, XFEED_NAMES[x]]; }), function (v) { change('Crossfeed', v); }, true);
         UI.xfSel = UI.xf.c.appendChild(make('select', 'xfsel'));
         UI.xfSel.setAttribute('aria-label', L.crossfeed || 'Crossfeed');
@@ -925,8 +944,18 @@
         });
         app.appendChild(sup);
 
-        UI.dsp.row.classList.add('sw-row');
+        // Debug, the last tab (Simon 2026-12-12: "a new settings tab menu called Debug and we move debug and exact length as
+        // those are for debugging"): the engine's debug log (every player's, saved at once) and the player's Exact length
+        // (on by default since 0.1.72.57; dimmed while the DSP is off)
+        var dbg = pane('debug');
+        dbg.classList.add('controls');
+        UI.debug = control(dbg, 'debuglog', L.debugLog || 'Debug', L.debugLogHelp);
+        UI.debugSw = UI.debug.c.appendChild(switchButton(setDebug));
+        UI.debug.row.classList.add('sw-row');
+        UI.exact = control(dbg, 'exact', L.exact || 'Exact length', L.exactHelp);
+        UI.exactSw = UI.exact.c.appendChild(switchButton(function (on) { change('ExactLength', on ? 1 : 0); }));
         UI.exact.row.classList.add('sw-row');
+
         var saved = null;
         try { saved = window.localStorage.getItem('sqdsp-tab'); } catch (e) { saved = null; }
         showTab(TAB || saved || 'signal');
@@ -991,21 +1020,6 @@
         try { return window.top !== window.self; } catch (e) { return true; }
     }
 
-    // SqueezeDSP fork (0.1.72.77): this page reloaded at another address (the interface switch) as MATERIAL replaces its frame,
-    // so its back arrow still closes the dialog (Simon 2026-12-10: "if I use materials back I am having to go back mulitple
-    // this should not happen"). Material counts a load at an address it did not ask for as a page opened from inside the
-    // frame, and its back then steps back through the browser's history, which a replace never added to: one press did
-    // nothing visible, or showed the first player again. Its dialog's own replace (navigate(url, true), iframe-dialog.js)
-    // marks the load as a replace (the classic page: sqdspReplace, sqdsp_utils.js). Outside Material's dialog: a plain replace.
-    function replaceFrame(url) {
-        try {
-            var dlg = window.frameElement && window.frameElement.id === 'embeddedIframe' && window.parent.document.getElementById('iframe-page');
-            var v = dlg && dlg.__vue__;
-            if (v && v.show && typeof v.navigate === 'function') { v.navigate(new URL(url, window.location.href).href, true); return; }
-        } catch (e) {}
-        window.location.replace(url);
-    }
-
     // MATERIAL'S EXTRAS (Simon 2026-12-09: "The buttons are for oiur two views not extras that stays as it is"): opened
     // from Material's Extras list, Material types the page 'extras' and draws its own player switch in the title, whose
     // pick reloads this page with the address's player id swapped (iframe-dialog.js 760, 849, setPlayer 1156-1177); so
@@ -1030,15 +1044,6 @@
     }
 
     // one tab shown, the last one used remembered in this browser
-    // Debug in the switches' row beside DSP and Exact length on every device (Simon 2026-12-09: "On desktop and tablet";
-    // 2026-12-10: "on mobile and portrait tablet" too)
-    function placeDebug() {
-        if (!UI || !UI.debug || !UI.swRow) { return; }
-        if (UI.debug.row.parentNode !== UI.swRow) { UI.swRow.appendChild(UI.debug.row); }
-    }
-
-    // the chosen button of a sliding row (sqdsp_live.css: a phone or a portrait screen) brought into the row's view, its
-    // row alone scrolled (never the page): centred where the row can scroll, nothing where it all fits
     // MORE TABS THAT WAY (Simon 2026-12-10: "For a view that goes off page is it possible to indicate in some way?"; a fade
     // and an arrow): where the row of tabs is wider than the screen, the end it runs past fades and shows an arrow, gone
     // once scrolled to that end; the arrow moves the row along (most of a screen). Nothing shows where every tab fits.
@@ -1063,6 +1068,7 @@
             UI.panes[k].classList.toggle('on', k === key);
             UI.tabs[k].setAttribute('aria-selected', k === key ? 'true' : 'false');
         });
+        fitRowsNow();   // its rows measured now they are shown, before it is painted (a row never seen wide, then narrow)
         try { window.localStorage.setItem('sqdsp-tab', key); } catch (e) {}
         inView(UI.tabs[key]);
         if (key === 'peq') { drawGraphSoon(); }    // the graph has a size only while its tab shows
@@ -1169,7 +1175,7 @@
     // a row on phone"): two choices Wide buttons, three or more Small (sqdsp_live.css); more than three also a dropdown, the
     // row's form on a phone (noSelect: a row with its own already, Crossfeed's and a PEQ band's type)
     function segment(parent, options, onPick, noSelect) {
-        var seg = make('div', 'seg' + (options.length === 2 ? ' two' : '') + (options.length > 3 && !noSelect ? ' many' : ''));
+        var seg = make('div', 'seg' + (options.length > 3 && !noSelect ? ' many' : ''));
         seg.setAttribute('role', 'radiogroup');
         var buttons = {};
         options.forEach(function (o) {
@@ -1212,7 +1218,7 @@
     // A PLAYER'S MAC ADDRESS ON A LONG HOVER (Simon 2026-12-10: "I want a log hover option on each player to show its mac
     // addrress ... its a useful reference to sdp settnigs as they are saved per mac addrress"): the mouse held on the Player
     // dropdown 0.6 s shows the chosen player's address under it, in the help box both pages share (js/sqdsp_tip.js); none
-    // on touch (Simon 2026-12-10: "None on touch"). The classic page has the same (sqdsp_core.js).
+    // on touch (Simon 2026-12-10: "None on touch"). The classic page had the same.
 
     // THE PLAYER, A DROPDOWN (Simon 2026-12-10: "revert to use selector menus for player ... if there is a player with a very
     // long name buttons are not going to work"; the name shown cut short, never wrapped: sqdsp_live.css .picksel). Only
@@ -1222,6 +1228,7 @@
         var none = PLAYERS.length < 2 || materialExtras();
         var card = $('pickcard');
         if (card) { card.classList.toggle('hide', none); }
+        document.documentElement.classList.toggle('sqdsp-nopick', none);   // (sqdsp_live.css: the sections straight under DSP Engine)
         var pick = $('pick');
         if (!pick) { return; }
         if (none) { pick.textContent = ''; return; }
@@ -1291,6 +1298,9 @@
     function renderNative() {
         if (!UI || !UI.native) { return; }
         UI.native.classList.toggle('hide', !(CAN && CAN.preferNative));
+        // the page's root marked while the red bar shows (sqdsp_live.css: the player's dropdown level with it in the landscape
+        // layout); a class, not a :has() rule on the body, which re-tests on every change anywhere in the page
+        document.documentElement.classList.toggle('sqdsp-native', !!(CAN && CAN.preferNative));
         UI.nativeOff.disabled = false;
     }
 
@@ -1393,6 +1403,47 @@
         renderFirs();
         renderPEQ();
         tipRefresh();   // a greyed button's why may have changed
+        fitRows();
+    }
+
+    // ROWS THAT DO NOT FIT (Simon 2026-12-12, "Yes, in this build": DAC max's rates ran up to 86px past their card at
+    // 605-720px wide, Crossfeed's five up to 53px at 565-620, five rows 5-10px at 390-399 with a scrollbar that takes width):
+    // a row of choice buttons wider, at its buttons' own widths, than the room its card gives it takes its narrow form at
+    // ANY width: more than three choices, or Crossfeed's five, the dropdown; two or three, the row's width shared. The phone
+    // rules (<=600, <=560, <=389) stay as they are. A hidden tab's rows are measured when it is shown.
+    var FIT_RAF = null;
+    function fitRows() {
+        if (FIT_RAF) { return; }
+        FIT_RAF = (window.requestAnimationFrame || function (f) { return setTimeout(f, 16); })(function () {
+            FIT_RAF = null;
+            fitRowsNow();
+        });
+    }
+    var LANDSCAPE_Q = window.matchMedia ? '(orientation: landscape) and (min-width: 900px) and (min-height: 500px)' : null;
+    function fitRowsNow() {
+        var cs = getComputedStyle(document.documentElement);
+        var small = parseFloat(cs.getPropertyValue('--sqdsp-btn-s')) || 106;
+        // every shown row measured first, then each marked: a mark between two measures made the browser lay the page out
+        // again for each row
+        var marks = [], land = LANDSCAPE_Q && window.matchMedia(LANDSCAPE_Q).matches;
+        Array.prototype.forEach.call(document.querySelectorAll('.tabpane.on .seg, .card .seg'), function (seg) {
+            var c = seg.parentNode;
+            if (!c || !c.getClientRects().length) { return; }   // hidden: later
+            // a band's type (2026-12-12, review): its dropdown where the five do not fit the band (they ran past it at
+            // 561-600px); measured whether the buttons show or not, as the dropdown hides them; landscape has its own
+            var band = c.classList.contains('band-h');
+            if (band && land) { marks.push([seg, false, c]); return; }
+            var pc = getComputedStyle(c), room = c.clientWidth - (parseFloat(pc.paddingLeft) || 0) - (parseFloat(pc.paddingRight) || 0);
+            var n = seg.children.length;
+            if (room <= 0 || !n) { return; }
+            marks.push([seg, n * small + (n - 1) * 8 > room + 0.5, band ? c : null]);
+        });
+        marks.forEach(function (m) {
+            if (m[2]) { m[2].classList.toggle('narrowtype', m[1]); return; }
+            m[0].classList.toggle('narrow', m[1]);
+            var ctl = m[0].closest('.ctl');
+            if (ctl && ctl.dataset.k === 'crossfeed') { ctl.classList.toggle('narrow', m[1]); }
+        });
     }
 
     // the DSD settings as the engine takes them (LyrionDSPSettings buildConfig): unset or out of range, its default
@@ -1634,6 +1685,7 @@
             UI.bandSig = sig;
             UI.bands.textContent = '';
             list.forEach(function (f, i) { UI.bands.appendChild(bandCard(f, i)); });
+            fitRowsNow();   // (a new band's type row fitted at once)
         }
         var waiting = has(PENDING, 'Filters');
         Array.prototype.forEach.call(UI.bands.querySelectorAll('.val'), function (v) { v.classList.toggle('pending', waiting); });
@@ -1732,7 +1784,10 @@
         try {
             // (wider than a phone the window's 24%, 200 to 300px (the plotter's least is 200), as the classic page's: the graph and a band fit on a desktop's
             // screen, Simon 2026-12-10: "we need to be able to fit at least 1 band of peq on the screen like the orginal does")
-            var gh = window.innerWidth > 600 ? Math.round(Math.max(200, Math.min(300, window.innerHeight * 0.24))) : Math.round(Math.max(200, Math.min(320, w * 0.45)));
+            // the landscape / desktop layout (sqdsp_live.css): the graph 33% of the window, 200-460px
+            var gh = window.matchMedia('(orientation: landscape) and (min-width: 900px) and (min-height: 500px)').matches
+                ? Math.round(Math.max(200, Math.min(460, window.innerHeight * 0.33)))
+                : window.innerWidth > 600 ? Math.round(Math.max(200, Math.min(300, window.innerHeight * 0.24))) : Math.round(Math.max(200, Math.min(320, w * 0.45)));
             var plotter = new FrequencyResponsePlotter(w, gh);
             var responses = [], labels = [], data = { Client: { Filters: list } }, lr = null, pr = null;
             if (loudOn && typeof generateLoudnessCoefficients === 'function') {
@@ -1919,7 +1974,7 @@
 
     // The clipping row (Simon 2026-11-03: "also want the clipping indicator in signal path"): the last finished track's
     // output peak, and a dot for each of the last tracks (oldest first), coloured as the classic page colours its peak
-    // bars (sqdsp_core.js LocalDisplayLogSummary): with ReplayGain on, under -12 too low, under -8 a bit low, under -3
+    // bars (the classic page's LocalDisplayLogSummary): with ReplayGain on, under -12 too low, under -8 a bit low, under -3
     // fine, under 0 high, else clipped; with it off, under -5 too low, under -1 fine, up to +0.1 high, above clipped
     function peakClass(v, rg) {
         if (rg) { return v < -12 ? 'low' : v < -8 ? 'bitlow' : v < -3 ? 'ok' : v < 0 ? 'high' : 'clip'; }
@@ -1943,8 +1998,8 @@
         var box = r.v.appendChild(make('span', 'clip'));
         box.appendChild(make('span', 'pk ' + cls));
         var db = (last.v > 0 ? '+' : '') + last.v.toFixed(1) + ' dBFS';
-        box.appendChild(make('span', null, fmt(cls === 'clip' ? (L.clipYes || 'Clipped: last track\'s peak %s')
-                                                              : (L.clipNone || 'None: last track\'s peak %s'), db)));
+        box.appendChild(make('span', null, fmt(cls === 'clip' ? (L.clipYes || 'Clipped: peak %s')
+                                                              : (L.clipNone || 'None: peak %s'), db)));
         var hist = box.appendChild(make('span', 'pkhist'));
         tip(hist, L.clipHistory);
         PEAKS.forEach(function (p) {
@@ -2080,9 +2135,6 @@
         }
     }
 
-    // Classic interface (Simon 2026-11-20: the user's choice of one interface, and a way back to classic): the choice
-    // saved on the server (squeezedsp.interface), then the classic page for this player, inside Material's skin when
-    // Material frames this page
     // the wiki: Material's info icon at the top bar's right (Simon 2026-12-10: "We have the material info icon to show the
     // wiki this replaces the ?"), as on the classic page
     var wiki = $('wiki');
@@ -2091,26 +2143,6 @@
         wiki.setAttribute('aria-label', L.wiki || 'Help');
         wiki.addEventListener('click', function () { window.open('https://github.com/SimonArnold002/SqueezeDSP/wiki', '_blank'); });
     }
-    var toClassicBtn = $('classic');
-    if (toClassicBtn) {
-        toClassicBtn.textContent = L.classicUi || 'Classic interface';
-        // settings not saved: asked first (leaveGuard); the switch refused, the page stays and asks again next time
-        toClassicBtn.addEventListener('click', function () {
-            leaveGuard(function () {
-                toClassicBtn.disabled = true;
-                rpc('', ['squeezedsp.interface', 'set:classic']).then(function () {
-                    var base = '/';
-                    try { if (framed && /^\/material(\/|$)/.test(window.top.location.pathname)) { base = '/material/'; } } catch (e) {}
-                    replaceFrame(base + 'plugins/SqueezeDSP/index.html' + (PID ? '?player=' + encodeURIComponent(PID) : ''));
-                }, function (e) {
-                    LEAVING = false;
-                    toClassicBtn.disabled = false;
-                    var el = $('err');
-                    if (el) { el.textContent = e.message; }
-                });
-            });
-        });
-    }
     // any other way out with settings not saved (Material's back arrow, a reload, the window closed): the browser's own
     // question, as the classic page asks (its handleUnsavedChanges). Material's close and Home remove the frame unasked.
     window.addEventListener('beforeunload', function (e) {
@@ -2118,7 +2150,7 @@
         e.preventDefault();
         e.returnValue = '';
     });
-    window.addEventListener('resize', function () { drawGraphSoon(); });
+    window.addEventListener('resize', function () { drawGraphSoon(); fitRows(); });
     // a page the browser kept and shows again (Safari's back-forward cache) comes back as it was left, a button greyed by a
     // request it never heard from included: loaded afresh instead
     window.addEventListener('pageshow', function (e) { if (e.persisted) { window.location.reload(); } });

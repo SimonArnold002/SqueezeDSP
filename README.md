@@ -20,7 +20,7 @@ Room correction, equalisation and sample-rate conversion for Lyrion Music Server
 | Output | 24-bit FLAC, 24-bit WAV, or DSD64 to DSD512 |
 | Presets | Save, load and delete named settings |
 | Signal path | What is playing, every stage, the processing speed and clipping |
-| Two interfaces | Its own web page, or a standard Material version |
+| One web page | Inside Material or on its own: one layout for desktops and landscape screens, another for portrait |
 
 ## Requirements
 

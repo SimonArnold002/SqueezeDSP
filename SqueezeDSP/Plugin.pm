@@ -13,6 +13,9 @@ package Plugins::SqueezeDSP::Plugin;
 	#
 	#
 	#
+	0.1.72.78	Fork: UI refresh for desktop and landscape (the sections down the left, the chosen one beside them, grey
+			cards), portrait views laid out on their own (Clipping first, DSP Engine in its own card), a Debug tab;
+			the classic interface removed: the SqueezeDSP page is the only one.
 	0.1.72.77	Fork: both pages laid out alike (one width, two button sizes, one dropdown size), a Signal tab first, one
 			preset row (Load, Delete, Save), help in plain words in one box, Material's own questions and player
 			switch, no white flash; fixes: the classic page's phone dropdowns, a player change saving the last
@@ -334,13 +337,12 @@ our (
     $configPath,         # Config path
     $thistag,            # Plugin tag
     $myconfigrevision,   # Config revision
-    $binversion,          # Binary version
-	$cacheBust           # Cache busting token
+    $binversion           # Binary version
 );
 
 
 # Revision number
-my $revision = "0.1.72.77";
+my $revision = "0.1.72.78";
 $binversion = "0_2_40";
 use vars qw($VERSION);
 $VERSION = $revision;
@@ -380,9 +382,8 @@ sub initPlugin {
         'description'  => $thisapp 
     });
     $prefs = preferences('plugin.' . $thistag);
-    # the interface the user prefers (Simon 2026-11-20): 'classic' (the default on install) or 'new'. Every way into
-    # SqueezeDSP's settings opens that one alone (handleWebIndex, Page.pm), so the two never run at once
-    $prefs->init({ interface => 'classic' });
+    # ONE interface since 2026-12-12 (Simon: "we were no longer supporting classic view ... We are using our view only"):
+    # the 'interface' pref (classic or new, 0.1.72.57) is no longer read; a pref file that has it keeps it, unused
 
     # Initialize directories
     my $appdata = Slim::Utils::Prefs::dir();
@@ -443,8 +444,6 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch([$thistag . '.trackgain'], [1, 1, 1, \&Plugins::SqueezeDSP::Utils::_trackGainQuery]);
     # the SqueezeDSP page's signal path and processing speed (Status.pm), polled while it is open
     Slim::Control::Request::addDispatch([$thistag . '.status'], [1, 1, 0, \&Plugins::SqueezeDSP::Status::statusQuery]);
-    # the interface the user prefers: read it, or set it with set:classic / set:new (no player needed)
-    Slim::Control::Request::addDispatch([$thistag . '.interface'], [0, 1, 1, \&interfaceCommand]);
     # the engine's debug log, for every player: read it, or set it with set:1 / set:0 (Binary.pm, the engine's config)
     Slim::Control::Request::addDispatch([$thistag . '.debuglog'], [0, 1, 1, \&debuglogCommand]);
 
@@ -468,9 +467,6 @@ sub initPlugin {
 	# gets the client third (Prefs/Base.pm set, Prefs/Client.pm _obj).
 	preferences('server')->setChange( \&bitrateChange, 'maxBitrate' );
 
-	# will clear cache on server start, so changing js files works
-	$cacheBust = time();
-
 }
 
 # The SqueezeDSP page in Material: ONE entry, in the 'allplayers' section, opening the page inline
@@ -481,9 +477,7 @@ sub initPlugin {
 # run in JavaScriptCore 2026-10-24). So 'pinned' is not registered as well: that would be a
 # second Home tile. registerCustomAction pushes and never de-dupes, so this runs once per server
 # run, and it is reached through ->can, so a server without Material simply has no entry.
-# Registered whichever interface is chosen (0.1.72.58; Simon 2026-11-20: the classic page "shows as a player setting as
-# it does now"): this address opens the one chosen, the classic page for that player or the new page (handleWebIndex
-# serves either), so a change of interface needs no new entry.
+# This address serves the SqueezeDSP page (handleWebIndex; the classic page removed 2026-12-12).
 # LOCKED, so it is in the player menus only (Simon 2026-11-27: "they should not show in context menus ...
 # I still want them to show under players as they do now"). Material adds 'allplayers' to every section outside
 # NO_ALL_PLAYER_ACTIONS, so an unlocked entry also showed in the menu of every streaming or app album, artist and track
@@ -499,8 +493,8 @@ sub initPlugin {
 # LMS's own skins open it: Material's own player switch in the title (760), whose pick reloads the page for that player
 # (setPlayer 1156-1177), the frame hidden until loaded and Material's colours copied (no white flash; /squeezedsp, to
 # 0.1.72.76, was 'other': a #ddd frame shown empty, style.css 3350). The page draws no player chooser of its own there
-# (sqdsp_live.js materialExtras, sqdsp_core.js sqdspMaterialExtras). Its title is Extras' own, "<name> \x{2022} <player>"
-# (customactions.js 223-227: the dialog's title; the menu label left as is). handleWebIndex serves either interface here.
+# (sqdsp_live.js materialExtras). Its title is Extras' own, "<name> \x{2022} <player>"
+# (customactions.js 223-227: the dialog's title; the menu label left as is). handleWebIndex serves the page here.
 my $materialDone;
 sub postinitPlugin {
     return if $materialDone;
@@ -583,32 +577,6 @@ sub webPages {
 }
 
 
-# the interface the user prefers (the pref interface): 'new' or, by default and for anything else, 'classic'
-sub interfaceChoice {
-    my $v = $prefs ? $prefs->get('interface') : undef;
-    return ( defined $v && $v eq 'new' ) ? 'new' : 'classic';
-}
-
-# squeezedsp.interface: the choice, and set:classic / set:new to change it (the classic page's "New interface" button,
-# the new page's "Classic interface"). Material's entry stays as it is: it opens whichever is chosen.
-sub interfaceCommand {
-    my $request = shift;
-    if ( $request->isNotQuery( [ [ $thistag . '.interface' ] ] ) ) {
-        $request->setStatusBadDispatch();
-        return;
-    }
-    my $set = $request->getParam('set');
-    if ( defined $set ) {
-        unless ( $set eq 'classic' || $set eq 'new' ) {
-            $request->setStatusBadParams();
-            return;
-        }
-        $prefs->set( 'interface', $set );
-    }
-    $request->addResult( 'interface', interfaceChoice() );
-    $request->setStatusDone();
-}
-
 # squeezedsp.debuglog: the engine's debug log (Simon 2026-11-20: a switch on the pages, where it was a hand edit of
 # Bin/SqueezeDSP_config.json), and set:1 / set:0 to change it; the engine reads it at each stream's start
 sub debuglogCommand {
@@ -629,24 +597,18 @@ sub debuglogCommand {
     $request->setStatusDone();
 }
 
-# the classic page; with the new interface chosen, the new page itself at this address (since 0.1.72.77: Material's
-# player menu and its Extras both open here, postinitPlugin; a hop to /squeezedsp would be a second load in Material's
-# dialog and a Back step), so
-# the classic page never runs then (Material's entries, the plugin manager's Settings link, the classic skin's menu)
+# the SqueezeDSP page itself at this address, the document /squeezedsp serves (since 0.1.72.77: Material's player menu
+# and its Extras both open here, postinitPlugin; a hop to /squeezedsp would be a second load in Material's dialog and a
+# Back step), and for the plugin manager's Settings link and LMS's own skins' Plugins link. The classic page that was
+# here (a template) was removed 2026-12-12 (Simon: "We are using our view only")
 sub handleWebIndex {
     my ( $client, $params, undef, undef, $response ) = @_;
-    if ( interfaceChoice() eq 'new' ) {
-        my $body = Plugins::SqueezeDSP::Page::body();
-        if ($response) {
-            $response->header( 'Cache-Control' => 'no-cache, no-store, must-revalidate' );
-            $response->header( Pragma          => 'no-cache' );
-        }
-        return \$body;
+    my $body = Plugins::SqueezeDSP::Page::body();
+    if ($response) {
+        $response->header( 'Cache-Control' => 'no-cache, no-store, must-revalidate' );
+        $response->header( Pragma          => 'no-cache' );
     }
-    $params->{cacheBust} = $cacheBust;
-    # the SqueezeDSP page's labels, for the signal path the classic page draws from the same copy (js/sqdsp_path.js)
-    $params->{sqdspStrings} = Plugins::SqueezeDSP::Page::stringsJSON();
-    return Slim::Web::HTTP::filltemplatefile('plugins/SqueezeDSP/index.html', $params) if $client;
+    return \$body;
 }
 
 # the filter guide: its file's bytes as they are on disk, no template pass (nothing in it is read as a template, its
