@@ -1,13 +1,12 @@
 package Plugins::SqueezeDSP::Page;
 # The SqueezeDSP page (docs/fork-plan.md, round 2): one player's signal path, its processing
-# speed, and every setting the classic page has (since 0.1.72.57, Simon 2026-11-20: "interface
-# parity"). The user picks one interface (the plugin's pref interface, 'classic' by default): with
-# the classic one chosen this address sends the browser to the classic page, and the classic
-# page's address serves this same page with the new one chosen (Plugin.pm handleWebIndex, body below;
-# Material's player menu and its Extras both open that address: Plugin.pm postinitPlugin).
+# speed, and every setting (every one the classic page had since 0.1.72.57). The ONE interface since 2026-12-12 (Simon:
+# "We are using our view only": the classic page removed); plugins/SqueezeDSP/index.html serves this same page
+# (Plugin.pm handleWebIndex, body below; Material's player menu and its Extras both open that address: Plugin.pm
+# postinitPlugin).
 #
 # A RAW HANDLER, so the bytes below are the whole document: no template and no skin. The classic
-# page is a template inside the classic skin's settings shell, which Material then frames, and
+# page was a template inside the classic skin's settings shell, which Material then framed, and
 # that shell's custom-select widgets are what showed the wrong value after a reload (ledger, THE
 # DROPDOWN SHOWS ITS FIRST OPTION). Here a select is a plain select. The recipe is HQPlayer
 # Bridge's Live page (Live.pm there), and its two traps hold here too:
@@ -18,7 +17,7 @@ package Plugins::SqueezeDSP::Page;
 #     module that calls into Plugin.pm without loading it dies part way through the handler.
 # The page itself is a NON-interpolating heredoc with @@NAME@@ placeholders, so nothing in its
 # script is Perl's before it is JavaScript's. The script and the stylesheet are static files
-# beside the classic page's (HTML/EN/plugins/SqueezeDSP/live/), which LMS serves with a week's
+# in the plugin's HTML folder (HTML/EN/plugins/SqueezeDSP/live/), which LMS serves with a week's
 # cache, so their URLs carry the version and the server's start time.
 # Since 0.1.72.40 it also serves the engine's log as plain text at /squeezedsp/log (logText, below), the log's path
 # handed in at init as a reference, as the version is.
@@ -123,7 +122,6 @@ my %LABELS = (
     dspOffTab   => 'PLUGIN_SQUEEZEDSP_LIVE_DSP_OFF_TAB',
     preferNative    => 'PLUGIN_SQUEEZEDSP_PREFER_NATIVE',
     preferNativeOff => 'PLUGIN_SQUEEZEDSP_PREFER_NATIVE_OFF',
-    classicUi   => 'PLUGIN_SQUEEZEDSP_LIVE_CLASSIC_UI',
     # the controls that were on the classic page alone until 0.1.72.57 (Simon 2026-11-20: "interface parity"), with
     # the classic page's own labels and help
     presetHelp  => 'PLUGIN_SQUEEZEDSP_PRESET_HELP',
@@ -270,23 +268,6 @@ sub _handler {
     my ( $httpClient, $response ) = @_;
     return unless $httpClient && $httpClient->connected;
 
-    # the classic interface chosen (the plugin's pref interface, Simon 2026-11-20): this page never runs then; the
-    # browser goes to the classic page for the same player, inside Material's skin when Material asked for this page
-    # (its entry in each player's menu and its Home tile, registered whichever interface is chosen)
-    if ( interface() ne 'new' ) {
-        my %q    = eval { $response->request->uri->query_form };
-        my $ref  = eval { $response->request->header('Referer') } // '';
-        my $base = $ref =~ m{^https?://[^/]+/material/} ? '/material/' : '/';
-        my $to   = $base . 'plugins/SqueezeDSP/index.html' . ( defined $q{player} && length $q{player} ? '?player=' . uriEsc( $q{player} ) : '' );
-        my $none = '';
-        $response->code(302);
-        $response->header( Location        => $to );
-        $response->header( 'Cache-Control' => 'no-cache, no-store, must-revalidate' );
-        $response->content_length(0);
-        Slim::Web::HTTP::addHTTPResponse( $httpClient, $response, \$none );
-        return;
-    }
-
     my $body = body();
 
     $response->code(200);
@@ -300,20 +281,11 @@ sub _handler {
 }
 
 # the document as octets on the wire: LMS counts a body's length under use bytes (Slim::Web::HTTP
-# prepareResponseForSending); this handler's and Plugin.pm handleWebIndex's (the same page at the classic address)
+# prepareResponseForSending); this handler's and Plugin.pm handleWebIndex's (the same page at plugins/SqueezeDSP/index.html)
 sub body {
     my $body = page();
     $body = Encode::encode_utf8($body) if utf8::is_utf8($body);
     return $body;
-}
-
-# the labels in the server's language as JSON, safe inside a script element: this page's, and the classic page's for the
-# signal path both draw (js/sqdsp_path.js; Plugin.pm handleWebIndex, 0.1.72.77)
-sub stringsJSON {
-    my %L = map { $_ => Slim::Utils::Strings::string( $LABELS{$_} ) } keys %LABELS;
-    my $json = JSON::XS->new->ascii->canonical->encode( \%L );
-    $json =~ s{</}{<\\/}g;
-    return $json;
 }
 
 # The document: the labels in the server's language, as JSON the script reads; the version and
@@ -333,20 +305,6 @@ sub page {
     $html =~ s/\@\@V\@\@/$v/g;
     $html =~ s/\@\@DATA\@\@/$json/;
     return $html;
-}
-
-# the interface the user chose (Plugin.pm's pref, read here directly: Page.pm calls nothing in Plugin.pm)
-sub interface {
-    my $v = eval { Slim::Utils::Prefs::preferences('plugin.squeezedsp')->get('interface') };
-    return ( defined $v && $v eq 'new' ) ? 'new' : 'classic';
-}
-
-# a value for a URL's query
-sub uriEsc {
-    my $s = shift // '';
-    utf8::encode($s) if utf8::is_utf8($s);
-    $s =~ s/([^A-Za-z0-9\-_.~])/sprintf('%%%02X', ord $1)/ge;
-    return $s;
 }
 
 sub _esc {
@@ -551,14 +509,11 @@ setTimeout(function () { document.documentElement.classList.remove('sqdsp-wait')
 </head>
 <body>
 <div class="wrap">
-  <!-- the top bar (Simon 2026-12-10: "remove version number completely and on web the player is repeated next to it. Move
-       the interface button to be on the left it should say Classic Veiw, New View. Reset moves to the right. We have
-       the material info icon to show the wiki this replaces the ?"): Classic View, the status dot and Saved at the left;
-       the info icon (Material's info_outline, Material Design Icons, Apache 2.0) beside Classic View, well away from Reset
-       (Simon 2026-12-10: "move the info button to next to view button but not too close"), Reset (sqdsp_live.js) alone at
-       the right, as on the classic page -->
+  <!-- the top bar (Simon 2026-12-10: "remove version number completely and on web the player is repeated next to it ...
+       We have the material info icon to show the wiki this replaces the ?"): the info icon (Material's info_outline, Material
+       Design Icons, Apache 2.0), the status dot and Saved at the left; Reset (sqdsp_live.js) at the right; Debug is on the
+       Debug tab (2026-12-12); no Classic View (the classic page removed 2026-12-12) -->
   <div class="top">
-    <button type="button" id="classic"></button>
     <button type="button" class="info" id="wiki"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg></button>
     <span class="dot" id="dot"></span>
     <span class="flash" id="flash"></span>

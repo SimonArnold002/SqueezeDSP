@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.72.78 — 2026-12-12
+
+A refreshed page for desktops and landscape screens, its own layout for portrait views, and one interface: the classic one is removed.
+
+### Improvements
+
+- **Desktop and landscape:** the sections down the left in a grey card with the DSP Engine switch at its top, the chosen section beside it in a grey card of the same length; along the top the info icon, Clipping with its lamps (now on tablets too) and Clear at the end of its card, and Reset at the right.
+- **Portrait (phones and upright tablets):** Clipping first, the DSP Engine switch in its own grey card under it, the info icon at the left and Reset at the right; on a phone Clear sits on Clipping's line.
+- **One interface:** the classic page is removed; every way in opens the SqueezeDSP page, inside Material or on its own.
+- **A Debug tab** for the debug log and Exact length.
+- **Clipping** reads "None: peak -4.0 dBFS" or "Clipped: peak …".
+- **Crossfeed:** "Crossfeed Levels" laid out as every other row, its five buttons in line with the other tabs'.
+- Every card has rounded corners and a gap under it; two-choice buttons keep their full size on small phones.
+- The page loads faster: its first requests go out together.
+
+### Fixes
+
+- Rows of buttons (DAC max rate, Crossfeed, a PEQ band's type) could run past their card at in-between widths, such as inside LMS's Default skin: each now shows its dropdown where its buttons do not fit.
+- The status dot disappeared when the server failed to answer, instead of turning red.
+
 ## 0.1.72.77 — 2026-12-11
 
 The two interfaces made to look and work the same, with a new Signal tab, one row for presets and plainer help.
