@@ -4,7 +4,7 @@
     <title lang="EN">SqueezeDSP fork (dev)</title>
   </details>
   <plugins>
-    <plugin name="SqueezeDSP" version="0.1.72.78" minTarget="8.1.0" maxTarget="*">
+    <plugin name="SqueezeDSP" version="0.1.72.79" minTarget="8.1.0" maxTarget="*">
       <title lang="EN">Squeeze DSP (Gipsy SRC Version)</title>
       <desc lang="EN">Squeeze DSP and Room Correction. Fork of Foxenfurter's 0.1.72 (dev build): every format goes through the DSP, output is 24-bit FLAC or WAV</desc>
       <category>tools</category>
@@ -13,7 +13,7 @@
       <link>https://github.com/SimonArnold002/SqueezeDSP/tree/dev</link>
       <creator>Simon Arnold (CrystalGipsy) / Jonathan Fox (Foxenfurter/Foxesden)</creator>
       <email></email>
-      <sha>3c8e4db795b5be47d9ff3f375c52de3eb5bfc803</sha>
+      <sha>cc002b22abd437e4b3755a7fbb14f8744385efc5</sha>
     </plugin>
   </plugins>
 </extensions>

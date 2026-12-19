@@ -31,7 +31,7 @@
 
     // ---------------------------------------------------------------- helpers
     function $(id) { return document.getElementById(id); }
-    // the signal path's words and names are js/sqdsp_path.js's (one copy for both pages, 0.1.72.77)
+    // the signal path's words and names are js/sqdsp_path.js's (0.1.72.77)
     function fmt(s, v) { return SqdspPath.fmt(s, v); }
     function num(v, d) { return SqdspPath.num(v, d); }
     function make(tag, cls, text) {
@@ -124,6 +124,34 @@
         }
         return out;
     }
+    // A player's settings or a preset as read from the server: a new player's values under it, the old equaliser keys as bands
+    function settingsFrom(read) {
+        var d = merge({ Client: defaults() }, read);
+        if (d.Client) { oldBands(d.Client); }
+        return d;
+    }
+    // THE OLD EQUALISER KEYS (EQBand_<n>, Lowshelf, Highshelf, Lowpass, Highpass; before v0.1.30) as Filters, each what the
+    // ENGINE plays for it (translateLegacyFilters, LyrionDSPSettings.go): what is heard, shown and stored with the next save
+    // are one (code review 2026-12-16). So every EQBand_ there is, whatever the count in EQBands, and a shelf's number as a Q.
+    // The classic page (transformLegacyFilters, gone in 0.1.72.78) took EQBands of them and the number as a slope, which
+    // changed the sound at the first save. A band with no frequency is left out
+    function oldBands(c) {
+        if (!Array.isArray(c.Filters)) { c.Filters = []; }
+        function take(key, type, q) {
+            var o = c[key];
+            delete c[key];
+            if (!o || !(num(o.freq, 0) > 0) || (type !== 'peak' && String(o.enabled) !== '1')) { return; }
+            c.Filters.push({ FilterType: type, Frequency: num(o.freq, 0), Gain: /pass$/.test(type) ? 0 : num(o.gain, 0), SlopeType: 'Q', Slope: num(o[q], 0) });
+        }
+        Object.keys(c).filter(function (k) { return /^EQBand_\d+$/.test(k); })
+            .sort(function (a, b) { return a.slice(7) - b.slice(7); })
+            .forEach(function (k) { take(k, 'peak', 'q'); });
+        delete c.EQBands;
+        take('Lowshelf', 'lowshelf', 'slope');
+        take('Highshelf', 'highshelf', 'slope');
+        take('Lowpass', 'lowpass', 'q');
+        take('Highpass', 'highpass', 'q');
+    }
 
     // ---------------------------------------------------------------- state
     var PLAYERS = [];       // [{ id, name, connected }]
@@ -139,6 +167,7 @@
     var GEN = 0;            // bumped by every local change: a settings read sent before one is stale
     var NEED = { players: true, settings: true, presets: true, logs: true };
     var T = { players: 0, settings: 0, presets: 0, logs: 0 };
+    // (null: this player's log not read yet, after another player was picked)
     var PEAKS = [];         // the player's last tracks' output peaks, oldest first (squeezedsp.logsummary): { v: dBFS,
                             // dsd: DSF out, held: its samples held at the limit }
     var DSD_0DB = 6.02;     // DSD's 0 dB (50% modulation) over its full swing
@@ -212,7 +241,10 @@
     }
     function select(id, remember) {
         if (id === PID) { return; }
-        PID = id; CAN = null; DATA = null; STATUS = null; PRESETS = []; PENDING = {}; PEAKS = [];
+        PID = id; CAN = null; DATA = null; STATUS = null; PRESETS = []; PENDING = {};
+        // the Clipping card stays as it is, shown or not, until this player's log is read: going and coming back, it moved
+        // everything under it (code review 2026-12-16)
+        PEAKS = PEAKS && !PEAKS.length ? [] : null;
         if (UI && UI.presetName) { delete UI.presetName.dataset.typed; }   // another player: its own current preset
         NEED.settings = true; NEED.presets = true; NEED.logs = true;
         if (remember && !materialExtras() && window.history && window.history.replaceState) {
@@ -272,7 +304,7 @@
             var server = {};
             try { server = r.json ? JSON.parse(r.json) : {}; } catch (e) { server = {}; }
             if (!server || typeof server !== 'object') { server = {}; }
-            DATA = merge({ Client: defaults() }, server);
+            DATA = settingsFrom(server);
             DATA.ClientName = r.clientName || DATA.ClientName;
             DATA.Revision = r.revision || DATA.Revision || 1;
             delete DATA.fresh_player;
@@ -294,7 +326,8 @@
                 // a DSF track's peak is against DSD's full swing: read against DSD's 0 dB (50%, where PCM full scale
                 // goes: TemplateConfig's --dsdoutgain=-6.02), as the same track on PCM out would read
                 var dsd = /^dsf$/i.test(String(r['outtype_' + i] || ''));
-                out.push({ v: dsd ? v + DSD_0DB : v, dsd: dsd, held: dsd ? num(r['held_' + i], 0) : 0 });
+                out.push({ v: dsd ? v + DSD_0DB : v, dsd: dsd, held: dsd ? num(r['held_' + i], 0) : 0,
+                           pre: r['preamp_' + i], gain: r['internalgain_' + i], rate: r['outputrate_' + i], inp: r['inputpeak_' + i] });
             }
             PEAKS = out;
             renderStatus();
@@ -422,7 +455,8 @@
 
     function stamp(ok, msg) {
         var d = $('dot'), e = $('err');
-        if (d) { d.className = 'dot ' + (ok ? 'live' : 'err'); }
+        // (its own state name, not the error line's 'err': that class's rules hid the dot, then lifted it; review 2026-12-13)
+        if (d) { d.className = 'dot ' + (ok ? 'live' : 'down'); }
         if (e) { e.textContent = ok ? '' : (msg || ''); }
     }
 
@@ -628,7 +662,7 @@
         UI.reset = (topActs || db).appendChild(make('button', 'btn danger', L.reset || 'Reset'));
         UI.reset.type = 'button';
         UI.reset.addEventListener('click', resetAll);
-        var acts = db.appendChild(make('div', 'dspacts'));
+        var acts = db.appendChild(make('div', 'dspacts hide'));   // (hidden until it has a Save to show, renderSave: empty, it moved the tabs while a player's settings were read)
         UI.dspActs = acts;
         UI.saveRows = {};
         saveRow(acts, 'top');
@@ -637,7 +671,7 @@
         // Clipping stays above the tabs (Simon 2026-12-10: "leave clipping where it is"), its own card; the rest of the
         // signal path is the Signal tab's (below)
         UI.rows = {};
-        var cl = make('div', 'card clipcard');
+        var cl = UI.clipCard = make('div', 'card clipcard');
         var clRows = cl.appendChild(make('div', 'rows'));
         function pathRow(parent, key, label) {
             var row = make('div', 'row hide');
@@ -693,10 +727,11 @@
         }
 
         // Signal, the first tab (Simon 2026-12-10: "add a new menu item ... for Signal this is the first button we move signal
-        // path to"): what the stream goes through, its speed as the headline (renderStatus, js/sqdsp_path.js's words); not a
-        // DSP setting, so shown with the DSP off too
+        // path to"): what the stream goes through, and its speed (renderStatus, js/sqdsp_path.js's words). With
+        // the DSP off, only "DSP is off for this player." as every other tab (Simon's plan, 2026-12-12)
         var sg = pane('signal');
         sg.classList.add('signalpane');
+        UI.sgOffNote = sg.appendChild(make('div', 'note dspoffnote'));
         var np = make('div', 'np');
         UI.npState = np.appendChild(make('span', 'np-state'));
         UI.npTitle = np.appendChild(make('span', 'np-title'));
@@ -706,7 +741,6 @@
         sp.appendChild(make('span', 'speed-k', L.speed || 'Processing speed'));
         UI.speed = sp.appendChild(make('span', 'speed-v none', '-'));
         sg.appendChild(sp);
-        UI.statusNote = sg.appendChild(make('div', 'note'));
         var sgRows = UI.pathRows = sg.appendChild(make('div', 'rows'));
         SqdspPath.rowNames(L).forEach(function (r) { pathRow(sgRows, r[0], r[1]); });
 
@@ -855,7 +889,9 @@
         UI.peqOffNote = pq.appendChild(make('div', 'note dspoffnote'));
         UI.graphBox = pq.appendChild(make('div', 'graph hide'));
         UI.graphBox.id = 'peqGraphContainer';     // the plotter reads its theme from this element ('dark')
-        UI.graphBox.classList.toggle('dark', document.documentElement.className !== 'lt');
+        // (review 2026-12-13: the root's class LIST holds 'lt', beside sqdsp-wait at the first build and sqdsp-native or
+        // sqdsp-nopick later; compared whole, a light theme drew the dark graph)
+        UI.graphBox.classList.toggle('dark', !document.documentElement.classList.contains('lt'));
         UI.graph = UI.graphBox.appendChild(make('div'));
         UI.graph.id = 'peqGraph';
         // PEQ Bands' help with each type's (Simon 2026-12-10: "Took tip shoud run on PEQ Bands explaing the PEQ types")
@@ -955,6 +991,9 @@
         UI.exact = control(dbg, 'exact', L.exact || 'Exact length', L.exactHelp);
         UI.exactSw = UI.exact.c.appendChild(switchButton(function (on) { change('ExactLength', on ? 1 : 0); }));
         UI.exact.row.classList.add('sw-row');
+        // Stages (Simon 2026-12-12: "keep stages but we move it to debug where its useful"): each stage's share of the CPU,
+        // from /proc (Linux), hidden where there is none; renderStatus fills it with the Signal tab's rows
+        pathRow(dbg.appendChild(make('div', 'rows stagerows')), 'stages', L.stages || 'Stages');
 
         var saved = null;
         try { saved = window.localStorage.getItem('sqdsp-tab'); } catch (e) { saved = null; }
@@ -1172,7 +1211,7 @@
     }
 
     // A ROW OF CHOICES (Simon 2026-12-10: "only two sizes of buttons and the rows use that size not mixed ... 3 buttons max on
-    // a row on phone"): two choices Wide buttons, three or more Small (sqdsp_live.css); more than three also a dropdown, the
+    // a row on phone"): every choice Small (Wide is gone, sqdsp_live.css); more than three also a dropdown, the
     // row's form on a phone (noSelect: a row with its own already, Crossfeed's and a PEQ band's type)
     function segment(parent, options, onPick, noSelect) {
         var seg = make('div', 'seg' + (options.length > 3 && !noSelect ? ' many' : ''));
@@ -1391,18 +1430,22 @@
         setSwitch(UI.debugSw, !!can.debugLog, false);
         UI.reset.disabled = false;
 
-        // what DSP on drives: every tab but Presets shows only "DSP is off for this player." while it is off (Simon
+        // what DSP on drives: every tab but Presets and Debug shows only "DSP is off for this player." while it is off (Simon
         // 2026-12-10: "If the DSP is off nothing should show other than the message DSP is off for this player. same for
         // all the menus"; sqdsp_live.css .dspoff), as the classic page's
-        ['dsp', 'src', 'pcm', 'dsd', 'peq', 'conv', 'xfeed'].forEach(function (k) { UI.panes[k].classList.toggle('dspoff', !dspOn); });
-        [UI.dspOffNote, UI.srcOffNote, UI.pcmOffNote, UI.dsdOffNote, UI.peqOffNote, UI.convOffNote, UI.xfOffNote].forEach(function (n) {
+        ['signal', 'dsp', 'src', 'pcm', 'dsd', 'peq', 'conv', 'xfeed'].forEach(function (k) { UI.panes[k].classList.toggle('dspoff', !dspOn); });
+        [UI.sgOffNote, UI.dspOffNote, UI.srcOffNote, UI.pcmOffNote, UI.dsdOffNote, UI.peqOffNote, UI.convOffNote, UI.xfOffNote].forEach(function (n) {
             n.textContent = dspOn ? '' : (L.dspOffTab || '');
         });
         Object.keys(UI.sliders).forEach(function (k) { UI.sliders[k].ctl.row.classList.toggle('dimmed', !dspOn); });
         renderSliders();
         renderFirs();
         renderPEQ();
-        tipRefresh();   // a greyed button's why may have changed
+        // the Signal tab drawn again with the settings: Clipping judges a peak against the player's ReplayGain and the DSP
+        // stage lists the parts that are on, both read from client() (review 2026-12-13: the first round's reads go
+        // together, so the status could be drawn before the settings came, as if ReplayGain were off, until the next read)
+        renderStatus();
+        tipRefresh();   // a greyed button's why may have changed, and the clipping dots are new elements
         fitRows();
     }
 
@@ -1428,11 +1471,14 @@
         var marks = [], land = LANDSCAPE_Q && window.matchMedia(LANDSCAPE_Q).matches;
         Array.prototype.forEach.call(document.querySelectorAll('.tabpane.on .seg, .card .seg'), function (seg) {
             var c = seg.parentNode;
-            if (!c || !c.getClientRects().length) { return; }   // hidden: later
+            if (!c) { return; }
             // a band's type (2026-12-12, review): its dropdown where the five do not fit the band (they ran past it at
-            // 561-600px); measured whether the buttons show or not, as the dropdown hides them; landscape has its own
+            // 561-600px); measured whether the buttons show or not, as the dropdown hides them; landscape has its own,
+            // unmarked before the check below (review 2026-12-13: its .band-h is display: contents there, no boxes, so a
+            // mark made in portrait stayed after the turn)
             var band = c.classList.contains('band-h');
             if (band && land) { marks.push([seg, false, c]); return; }
+            if (!c.getClientRects().length) { return; }   // hidden: later
             var pc = getComputedStyle(c), room = c.clientWidth - (parseFloat(pc.paddingLeft) || 0) - (parseFloat(pc.paddingRight) || 0);
             var n = seg.children.length;
             if (room <= 0 || !n) { return; }
@@ -1521,7 +1567,10 @@
             UI.saveRows[a].lastChild.disabled = !want[a];
         });
         // Reset's old row under the switches: only while its Save shows
-        if (UI.dspActs) { UI.dspActs.classList.toggle('hide', !want.top); }
+        if (UI.dspActs) {
+            UI.dspActs.classList.toggle('hide', !want.top);
+            UI.dspActs.parentNode.classList.toggle('acts', !!want.top);   // its card grows to hold it (sqdsp_live.css .acts)
+        }
     }
 
     // Reset (the classic page's LocalClearSettings): every DSP setting back to a new player's, SAVED AT ONCE (Simon
@@ -1614,6 +1663,11 @@
         return { peak: L.peakHelp, lowshelf: L.lowShelfHelp, highshelf: L.highShelfHelp, lowpass: L.lowPassHelp, highpass: L.highPassHelp }[t];
     }
     function bandsOf(c) { return Array.isArray(c && c.Filters) ? c.Filters : []; }
+    // a band that changes the sound: a low or high pass, or a peak or shelf with a gain (one at 0 dB is flat; review 2026-12-14)
+    function peqActs(f) {
+        var t = String((f && f.FilterType) || 'peak').toLowerCase();
+        return t === 'lowpass' || t === 'highpass' || Math.abs(num(f && f.Gain, 0)) >= 0.05;
+    }
     // the bands to change: those waiting for Apply, else a copy of the stored ones, which then wait
     function editBands() {
         if (!has(PENDING, 'Filters')) { PENDING.Filters = clone(bandsOf(client())); }
@@ -1826,7 +1880,7 @@
     function fileNote(text) { if (UI && UI.fileNote) { UI.fileNote.textContent = text || ''; } }
 
     // A dropped or chosen file (the classic page's handleFileSelection): a .txt is REW's / AutoEQ's filter text, its
-    // bands and preamp then waiting for Apply; a .wav goes to the server's impulse folder (the FIR list)
+    // bands (Preamp to 0) then waiting for Apply; a .wav goes to the server's impulse folder (the FIR list)
     function importFile(file) {
         if (!file || !PID) { return; }
         var ext = String(file.name).split('.').pop().toLowerCase();
@@ -1847,7 +1901,7 @@
     }
 
     // a filter file's text (parseEQText, sqdsp_peq_lib.js): asked first with the text shown, as the classic page asks;
-    // its bands and preamp (0 when it has none) replace the player's and wait for Apply; nothing else changes (Simon
+    // its bands replace the player's and Preamp goes to 0, waiting for Apply; nothing else changes (Simon
     // 2026-11-20: the classic page's import reset every other DSP setting)
     function loadEQText(text, name) {
         if (typeof parseEQText !== 'function' || !client()) { return; }
@@ -1858,9 +1912,11 @@
             if (v === 'load' && pid === PID && client()) { useEQText(parsed, name); }
         });
     }
+    // The file's Preamp line is not used: Preamp goes to 0 (Simon 2026-12-17). The engine already lowers the level by
+    // the bands' largest boost, so a negative preamp cut twice (an AutoEQ file 6 dB down), and it holds a positive one at 0
     function useEQText(parsed, name) {
         PENDING.Filters = parsed.filters;
-        PENDING.Preamp = parsed.preamp === null ? 0 : parsed.preamp;
+        PENDING.Preamp = 0;
         BAND = null;
         fileNote(fmt(L.fileLoaded || '%s loaded', name));
         renderControls();
@@ -1952,14 +2008,13 @@
     }
 
     // the Signal tab (Simon 2026-12-10: "Signal just has all the signal path to show DSP being applied"): the shared
-    // copy's words (js/sqdsp_path.js), the classic page's too
+    // copy's words (js/sqdsp_path.js)
     function renderStatus() {
         if (!UI) { return; }
-        var v = SqdspPath.view(STATUS, L);
+        var v = SqdspPath.view(STATUS, L, dspParts);
         UI.npState.textContent = v.state;
         UI.npTitle.textContent = v.title;
         UI.npArtist.textContent = v.artist;
-        UI.statusNote.textContent = v.note;
         renderClip();
         tipRefresh();   // the clipping dots are new elements now
         UI.speed.textContent = v.speed;
@@ -1969,16 +2024,47 @@
             UI.rows[name].row.classList.toggle('hide', !v.rows[name]);
         });
         // nothing to say (nothing playing): no empty block, no line under the speed
-        UI.pathRows.classList.toggle('hide', !Object.keys(v.rows).some(function (n) { return v.rows[n]; }));
+        UI.pathRows.classList.toggle('hide', !SqdspPath.rowNames(L).some(function (r) { return v.rows[r[0]]; }));
+    }
+
+    // The Signal tab's DSP stage (Simon's plan 2026-12-12: "names the parts that are on, in process order"): read from the
+    // player's settings as stored (a switch saves at once; a slider or band waiting for Save is not in the stream yet, so
+    // not here), with the page's own checks, in the engine's order; a gain with its value, none at 0 dB ("Ensure gains
+    // show their value ... can be ignored on 0db"); Headroom is the Preamp ("call it headroom not preamp in the path");
+    // Replay Gain's value the playing track's: the gain on its song (squeezedsp.status now.replay_gain, Status _now). Balance, Width and Crossfeed not on a mono track (dsp.channels
+    // 1, the stream's --channels): the engine skips them there (review 2026-12-16)
+    function dspParts(track, dsp) {
+        var c = client() || {}, out = [], stereo = num((dsp || {}).channels, 2) !== 1;
+        function name(s, d) { return String(s || d).replace(/\s*\(.*\)\s*$/, ''); }   // 'Delay (ms)' -> 'Delay'
+        function gain(n, v) { var g = SqdspPath.gainText(v); if (g) { out.push(n + ' ' + g); } }
+        if (num(getPath(c, 'Delay.delay'), 0)) { out.push(name(L.delay, 'Delay')); }
+        var fir = String(c.FIRWavFile == null ? '' : c.FIRWavFile);
+        if (fir && fir !== '-' && num(c.FIRStrength, 100) > 0) { out.push(L.tabConv || 'Convolution'); }
+        if (truthy((c.Loudness || {}).enabled)) { out.push(name(L.loudness, 'Loudness')); }
+        if (bandsOf(c).some(peqActs)) { out.push(L.tabPeq || 'PEQ'); }
+        gain(L.headroom || 'Headroom', num(c.Preamp, 0));
+        // Replay Gain as LMS writes one: two decimals, no plus sign (Slim/Menu/TrackInfo.pm "%2.2f dB"; Simon 2026-12-14: "needs
+        // to show it as LMS does"); none at 0 dB
+        var rgv = truthy((c.ReplayGain || {}).enabled) ? num((track || {}).replay_gain, 0) : 0;
+        if (Math.abs(rgv) >= 0.005) { out.push(name(L.replayGain, 'Replay Gain') + ' ' + rgv.toFixed(2) + ' dB'); }
+        var bal = num(c.Balance, 0), bg = SqdspPath.gainText(-Math.abs(bal));
+        if (bg && stereo) { out.push(fmt(bal > 0 ? (L.balanceLeft || 'Balance: left %s') : (L.balanceRight || 'Balance: right %s'), bg)); }
+        if (num(c.Width, 0) && stereo) { out.push(name(L.width, 'Width')); }
+        var xv = String(c.Crossfeed == null ? '' : c.Crossfeed).toLowerCase();
+        if (XFEEDS.indexOf(xv) > 0 && stereo) { out.push(L.tabXfeed || 'Crossfeed'); }
+        return out;
     }
 
     // The clipping row (Simon 2026-11-03: "also want the clipping indicator in signal path"): the last finished track's
     // output peak, and a dot for each of the last tracks (oldest first), coloured as the classic page colours its peak
     // bars (the classic page's LocalDisplayLogSummary): with ReplayGain on, under -12 too low, under -8 a bit low, under -3
-    // fine, under 0 high, else clipped; with it off, under -5 too low, under -1 fine, up to +0.1 high, above clipped
+    // fine, up to 0 high; with it off, under -5 too low, under -1 fine, up to 0 high
+    // Over 0 is clipped, always: the engine holds those samples at full scale (Simon 2026-12-16; the classic page let +0.1 pass
+    // with ReplayGain off, and called 0 itself clipped with it on: 0 just fits)
     function peakClass(v, rg) {
-        if (rg) { return v < -12 ? 'low' : v < -8 ? 'bitlow' : v < -3 ? 'ok' : v < 0 ? 'high' : 'clip'; }
-        return v < -5 ? 'low' : v < -1 ? 'ok' : v <= 0.1 ? 'high' : 'clip';
+        if (v > 0) { return 'clip'; }
+        if (rg) { return v < -12 ? 'low' : v < -8 ? 'bitlow' : v < -3 ? 'ok' : 'high'; }
+        return v < -5 ? 'low' : v < -1 ? 'ok' : 'high';
     }
     // a track's colour: PCM's is peakClass's; a DSD track over its 0 dB is high, not clipped (the engine takes a PCM
     // source 2 dB past it), and clipped only where the engine held samples at its limit (0.1.72.46, Simon 2026-11-06)
@@ -1987,25 +2073,53 @@
         if (!p.dsd) { return cls; }
         return p.held > 0 ? 'clip' : cls === 'clip' ? 'high' : cls;
     }
+    // a level to d decimals, one that rounds to nothing with no minus sign ('0.00', never '-0.00')
+    function fixed(n, d) { var t = n.toFixed(d); return Number(t) ? t : t.replace('-', ''); }
     function renderClip() {
         var r = UI.rows.clip;
         r.v.textContent = '';
-        r.row.classList.toggle('hide', !PEAKS.length);
-        if (!PEAKS.length) { return; }
+        var none = !!PEAKS && !PEAKS.length;
+        r.row.classList.toggle('hide', none);
+        // the card sizes to what it holds (Simon 2026-12-14: "if the card doesnt resize it needs to"): nothing logged, no card
+        UI.clipCard.classList.toggle('hide', none);
+        if (none) { return; }
+        if (!PEAKS) {   // not read yet: a dash where the verdict goes, its dot's place kept, so the card is as tall as with one
+            var w = r.v.appendChild(make('span', 'clipwait'));
+            w.appendChild(make('span', 'pk'));
+            w.appendChild(make('span', null, '-'));
+            return;
+        }
         var c = client() || {};
         var rg = /^(1|on|true)$/i.test(String((c.ReplayGain || {}).enabled));
         var last = PEAKS[PEAKS.length - 1], cls = trackClass(last, rg);
         var box = r.v.appendChild(make('span', 'clip'));
         box.appendChild(make('span', 'pk ' + cls));
-        var db = (last.v > 0 ? '+' : '') + last.v.toFixed(1) + ' dBFS';
+        var db = (last.v > 0 ? '+' : '') + fixed(last.v, 1) + ' dBFS';
         box.appendChild(make('span', null, fmt(cls === 'clip' ? (L.clipYes || 'Clipped: peak %s')
                                                               : (L.clipNone || 'None: peak %s'), db)));
         var hist = box.appendChild(make('span', 'pkhist'));
         tip(hist, L.clipHistory);
         PEAKS.forEach(function (p) {
             var d = hist.appendChild(make('span', 'pk ' + trackClass(p, rg)));
-            tip(d, (p.v > 0 ? '+' : '') + p.v.toFixed(1) + ' dBFS');
+            tip(d, peakTip(p));
         });
+    }
+
+    // a peak dot's help: the track's gains and levels, as the classic page's hover had them (Simon 2026-12-14: "Hovering over
+    // the peak would read out a breakdown of the gains"; its player and start date/time left out: "we dont need these");
+    // the peak level as the dot reads it (a DSF track's against DSD's 0 dB); a value the log has not, its line not shown
+    function peakTip(p) {
+        function db(x, unit) { var n = num(x, NaN); return isFinite(n) ? (n > 0 ? '+' : '') + fixed(n, 1) + ' ' + unit : ''; }
+        var hz = num(String(p.rate == null ? '' : p.rate).split('/').pop(), NaN);
+        // the internal gain to two decimals, as LMS writes a Replay Gain (so -8.46 and -8.52 do not both read -8.5)
+        var ig = num(p.gain, NaN);
+        return [[L.peakPreamp || 'Preamp gain', db(p.pre, 'dB')], [L.peakInternal || 'Internal gain', isFinite(ig) ? fixed(ig, 2) + ' dB' : ''],
+                [L.peakRate || 'Sample rate', hz > 0 ? rate(hz) : ''],
+                // a DSF track (Simon 2026-12-14: "that isnt showing its DSD"): the rate above is the PCM going into DSD, the peak
+                // below against DSD's 0 dB
+                [L.peakOutput || 'Output', p.dsd ? 'DSD' : ''], [L.peakLevel || 'Peak level', db(p.v, 'dBFS')],
+                [L.peakInput || 'Input peak', db(p.inp, 'dBFS')]]
+            .filter(function (x) { return x[1]; }).map(function (x) { return x[0] + ': ' + x[1]; }).join('\n');
     }
 
     // ---------------------------------------------------------------- presets
@@ -2023,7 +2137,7 @@
             if (pid !== PID) { return; }
             var loaded = {};
             try { loaded = JSON.parse(r.json || '{}'); } catch (e) { loaded = {}; }
-            DATA = merge({ Client: defaults() }, loaded);
+            DATA = settingsFrom(loaded);
             DATA.ClientName = r.clientName || DATA.ClientName;
             DATA.Revision = r.revision || DATA.Revision || 1;
             PENDING = {};

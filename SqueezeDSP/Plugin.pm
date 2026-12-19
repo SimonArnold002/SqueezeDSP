@@ -13,6 +13,11 @@ package Plugins::SqueezeDSP::Plugin;
 	#
 	#
 	#
+	0.1.72.79	Fork: the Signal tab shows the path as the player's stream runs it (Source, SRC, DSP, Output, from the
+			stream's command on every OS, the source as SqueezeDSP takes it in), the playing track's until LMS moves to
+			the next; a saved change re-opens every source at once (a track that cannot seek restarts from 0:00); an
+			imported filter file leaves the Preamp at 0; a mono track lists no Balance, Width or Crossfeed, and Balance on
+			a mono track no longer stops the engine; a missing settings or log file is logged once.
 	0.1.72.78	Fork: UI refresh for desktop and landscape (the sections down the left, the chosen one beside them, grey
 			cards), portrait views laid out on their own (Clipping first, DSP Engine in its own card), a Debug tab;
 			the classic interface removed: the SqueezeDSP page is the only one.
@@ -342,7 +347,7 @@ our (
 
 
 # Revision number
-my $revision = "0.1.72.78";
+my $revision = "0.1.72.79";
 $binversion = "0_2_40";
 use vars qw($VERSION);
 $VERSION = $revision;
@@ -517,7 +522,8 @@ sub postinitPlugin {
     $log->warn("could not register the SqueezeDSP page with Material: $@") unless $ok;
 }
 
-sub shutdown {
+# LMS calls a plugin's shutdownPlugin (Slim::Utils::PluginManager shutdownPlugins); Fox's `shutdown` it never called
+sub shutdownPlugin {
     Plugins::SqueezeDSP::Gapless::uninstall();
 }
 

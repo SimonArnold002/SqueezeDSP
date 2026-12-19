@@ -44,13 +44,14 @@ html { width: calc(100vw - var(--sqdsp-sb, 0px)); }
 .top { display: flex; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); display: inline-block; align-self: center; }
 .dot.live { background: var(--ok); }
-.dot.err  { background: var(--bad); }
+.dot.down { background: var(--bad); }   /* (the server not answering: its own name, not the error line's 'err', review 2026-12-13) */
 .flash { color: var(--ok); font-size: 0.86em; }
 #back { margin-left: auto; padding: 5px 12px; border: 1px solid var(--line); border-radius: 4px;
         background: var(--card); color: var(--accent); font: inherit; font-size: 0.92em; cursor: pointer; }
-.err { color: var(--bad); font-size: 0.9em; min-height: 0; margin-bottom: 6px; }
-/* the error line hidden while empty; not the status dot, whose class is 'dot err' while the server does not answer and which
-   is always empty: '.err:empty' hid it, so the red dot never showed (found 2026-12-12) */
+/* the error line (#err), hidden while empty. Never the status dot: it was 'dot err' while the server did not answer, so
+   '.err:empty' hid it (found 2026-12-12) and '.err's margin lifted it 3px (2026-12-13); it is 'dot down' since, and these
+   rules keep :not(.dot) as well */
+.err:not(.dot) { color: var(--bad); font-size: 0.9em; min-height: 0; margin-bottom: 6px; }
 .err:not(.dot):empty { display: none; }
 
 /* hidden until the first round of reads has drawn (Page.pm's head, sqdsp_live.js done) */
@@ -63,7 +64,8 @@ html.sqdsp-wait .wrap { visibility: hidden; }
 .card h2 { font-size: 0.82em; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
            color: var(--dim); margin: 0 0 10px; }
 
-/* now playing and the processing speed: the speed is the headline of the card */
+/* now playing and the processing speed; the speed's value the size of the other values (Simon 2026-12-12: "reduce the
+   vlaues size to the same as the others") */
 .np { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 10px; }
 .np-state { color: var(--dim); font-size: 0.86em; }
 .np span:empty { display: none; }
@@ -72,8 +74,23 @@ html.sqdsp-wait .wrap { visibility: hidden; }
 .np-title, .np-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .speed { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding: 6px 0 10px; }
 .speed-k { color: var(--dim); font-size: 0.9em; }
-.speed-v { font-size: clamp(26px, 3.2vw, 38px); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent); }
-.speed-v.none { color: var(--dim); font-size: 1.2em; font-weight: 400; }
+.speed-v { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent); }
+.speed-v.none { color: var(--dim); font-weight: 400; }
+/* the signal path (approved 2026-12-12, Simon: "heading underneath the value then arrow centred nest headig value. DSP
+   shows each one in order going down"; "clsoe the gaps a bit"): each stage its heading, its value under it, a centred
+   down arrow to the next; the DSP stage's parts one a line; a hidden stage leaves no arrow; the same at every size */
+.signalpane .rows { border-top: 0; text-align: center; padding: 4px 0; }
+.signalpane .rows .row:not(.hide) { display: block; border-bottom: 0; padding: 0; }
+.signalpane .rows .row .k { display: block; font-size: 0.86em; }
+.signalpane .rows .row .v { display: block; white-space: pre-line; }
+.signalpane .rows .row:not(.hide) ~ .row:not(.hide)::before { content: '\2193'; display: block; color: var(--accent);
+  font-size: 1.2em; line-height: 1.25; }
+/* phones (the page's 560px breakpoint): the Signal tab's text a little smaller (Simon: "on smaller screens we may need to
+   reduce the text size a but") */
+@media (max-width: 560px) { .signalpane > :not(.dspoffnote) { font-size: 0.87em; } }   /* the DSP-off note as every tab's */
+/* Stages on the Debug tab, a row under the switches */
+.rows.stagerows { border-top: 0; }   /* .rows below adds a line: only the row's own line shows */
+.stagerows .row { border-bottom: 0; border-top: 1px solid var(--line); }
 .note { color: var(--dim); font-size: 0.88em; margin: 4px 0; }
 .note:empty { display: none; }
 .rows { border-top: 1px solid var(--line); }
@@ -253,7 +270,7 @@ select { height: var(--sqdsp-btn-h); box-sizing: border-box; }
 .ctl.overridden > .k, .ctl.overridden > .c { opacity: 0.55; }
 
 /* the clipping row: the last track's peak and a dot per track, coloured as the classic page's peak bars */
-.clip { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.clip, .clipwait { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pk { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
 .pk.ok { background: var(--ok); }
 .pk.high { background: #ffb74d; }
@@ -302,8 +319,10 @@ html.lt .pk.low { background: rgba(0,0,0,0.22); }
 /* ONE SLIDING ROW where they do not all fit (Simon 2026-12-09: "Player buttons and the menu selectors need to be on a
    sliding row for mobile or portrait views where they cant fit all on"): on a phone or any portrait screen the tabs keep
    one row, swiped sideways; the one chosen is brought into view (sqdsp_live.js inView). The player is a dropdown
-   (2026-12-10). */
-@media (max-width: 560px), (orientation: portrait) {
+   (2026-12-10). Every layout but the two-column one (review 2026-12-13: a landscape window under 900 wide or 500 high,
+   a phone on its side or a narrow frame, had a fixed row the ten tabs ran past, the page scrolled sideways, the arrow
+   moved nothing; the two-column layout lists the tabs in its left card). */
+@media not all and (orientation: landscape) and (min-width: 900px) and (min-height: 500px) {
   .tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
           -webkit-overflow-scrolling: touch; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
@@ -394,7 +413,7 @@ body { padding-top: 12px; }
   width: var(--sqdsp-btn-s); height: var(--sqdsp-btn-h); min-width: 0; padding: 0 8px; margin: 0;
   display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 0.92em; }
 .top { align-items: center; min-height: 34px; }
-/* the choice rows: separate buttons 8px apart, two choices Wide, three or more Small, one height; more than three a dropdown
+/* the choice rows: separate buttons 8px apart, every one Small, one height; more than three a dropdown
    on a phone (segment's .many and .segsel), as the classic page's rows */
 .seg { display: inline-flex; gap: 8px; border: 0 !important; border-radius: 0; overflow: visible; flex-wrap: nowrap; }
 .seg button { flex: 0 0 auto; width: var(--sqdsp-btn-s); height: var(--sqdsp-btn-h); box-sizing: border-box; padding: 0 6px;
@@ -446,6 +465,9 @@ body { padding-top: 12px; }
   .card.dspbar, .card.clipcard { height: 52px; padding-top: 0 !important; padding-bottom: 0 !important; display: flex; flex-direction: column; justify-content: center; }
   .card.dspbar .swrow > .ctl { padding-top: 0; padding-bottom: 0; }
   .card.clipcard .rows, .card.clipcard .row { padding: 0 !important; margin: 0 !important; }
+  /* Reset's failed-save row under the switch: the card grows to hold it (review 2026-12-14; Simon: "if the card doesnt
+     resize it needs to"), its 52px otherwise. Landscape's own card for the row (display: contents) is not touched */
+  .card.dspbar.acts { height: auto; padding-top: 9px !important; padding-bottom: 12px !important; }
 }
 /* a PEQ band's rows compact wider than a phone, as the classic page's (43px, they were 51): the graph and one band fit
    above the support links on a 1280 x 800 screen */
@@ -480,9 +502,7 @@ body { padding-top: 12px; }
      placements are overridden further down) */
   html:root .top { grid-area: 1 / 1; margin: 0; padding: 0 16px; flex-wrap: nowrap; }
   html:root .topright { position: fixed; top: calc(var(--mt, 0px) + (var(--head) - 34px) / 2); right: var(--pad); margin: 0; }
-  html:root .card.dspbar, html:root .card.clipcard { grid-row: 1; height: auto; border: 0; background: transparent; padding: 0 0 0 var(--pad) !important; }
-  html:root .card.dspbar { grid-column: 2; flex-direction: row; align-items: center; gap: 20px; }
-  html:root .card.dspbar .dspacts { border: 0; padding: 0; }
+  html:root .card.clipcard { grid-row: 1; height: auto; border: 0; background: transparent; padding: 0 0 0 var(--pad) !important; }
   html:root .card.clipcard { grid-column: 3; padding-right: calc(var(--pad) + 106px + 12px) !important; }
   html:root .clipcard .row > .k { flex: 0 0 auto; }
   html:root .clipcard .row > .v { white-space: nowrap; overflow: hidden; }
@@ -589,7 +609,7 @@ body { padding-top: 12px; }
   html:root .clipcard .row { gap: 10px; }
   html:root .clipcard .clip > span:nth-child(2) { font-size: 13px; line-height: 1.2; white-space: normal; }
 }
-@media (orientation: landscape) and (min-width: 1240px) and (max-width: 1399px) { html:root .swrow { column-gap: 18px !important; } html:root .clipcard .row { gap: 10px; } html:root .clipcard .pkhist { margin-left: 0; } }
+@media (orientation: landscape) and (min-width: 1240px) and (max-width: 1399px) and (min-height: 500px) { html:root .swrow { column-gap: 18px !important; } html:root .clipcard .row { gap: 10px; } html:root .clipcard .pkhist { margin-left: 0; } }
 
 /* Simon 2026-12-11: this replaces the classic page (no Classic View), opened from Material with Material's own player switch
    (the Player dropdown stays for outside Material); more room and a line between PEQ's tools and its bands; phones as today */
@@ -629,8 +649,10 @@ html:root .peq > .bands { scrollbar-gutter: stable; }
   html:root body::before { grid-area: 2 / 1 / -1 / 2; margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; }
   html:root body::after { grid-area: 1 / 1 / 2 / -1; margin: 0 calc(-1 * var(--pad)); }
   html:root .pickcard { margin-top: 16px; }
-  /* the red bar or an error over the section: the player's dropdown level with it, at the card's top, not under it */
-  html:root.sqdsp-native .pickcard, html:root .err:not(:empty) ~ .pickcard { grid-row: 2; }
+  /* the red bar over the section: the player's dropdown level with it, at the card's top, not under it. An error line
+     alone leaves it level with the section's card (review 2026-12-13: '.err ~ .pickcard' still sent it to row 2 once the
+     error had its own row 3: the dropdown over the error, a gap above the sections) */
+  html:root.sqdsp-native .pickcard { grid-row: 2; }
   html:root .tabpane.on { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
     margin: 16px 0 0 var(--pad); }
   html:root .nativebar { border-radius: 8px; margin: 16px 0 0 var(--pad); }
@@ -657,7 +679,7 @@ html:root .peq > .bands { scrollbar-gutter: stable; }
   /* the strip 16px from the top, at least 44px tall, taller where Clipping's verdict and dots take two lines (a narrow
      window: they were cut off at 1280px and ran out of a 44px card at 1024px) */
   html:root body { padding-top: 16px; grid-template-rows: minmax(44px, auto) auto auto auto minmax(0, 1fr) auto; }
-  html:root .card.dspbar, html:root .card.clipcard { align-self: stretch; height: auto; min-height: 44px; margin: 0 0 0 var(--pad); padding: 4px 16px !important;
+  html:root .card.clipcard { align-self: stretch; height: auto; min-height: 44px; margin: 0 0 0 var(--pad); padding: 4px 16px !important;
     background: var(--card); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: row; align-items: center; }
   html:root .card.clipcard { margin-right: calc(106px + 16px); min-width: 0; }
   html:root .card.clipcard .rows { flex: 1 1 auto; min-width: 0; }
@@ -675,7 +697,9 @@ html:root .peq > .bands { scrollbar-gutter: stable; }
    length are on the Debug tab (sqdsp_live.js) */
 @media (orientation: landscape) and (min-width: 900px) and (min-height: 500px) {
   html:root body::before { grid-area: 1 / 1 / -1 / 2; margin-top: 0; }
-  html:root .card.dspbar { grid-area: 1 / 1; align-self: stretch; background: transparent; border: 0; margin: 0; padding: 0 16px !important; }
+  /* the switch's card gives up its box (review 2026-12-13): its row takes the rail's top cell, Reset's Save its own row (below) */
+  html:root .card.dspbar { display: contents; }
+  html:root .card.dspbar > .swrow { grid-area: 1 / 1; align-self: stretch; align-items: center; padding: 0 16px; min-width: 0; }
   html:root .top { grid-area: 1 / 2; justify-self: stretch; align-self: stretch; height: auto; min-height: 44px; margin: 0 0 0 var(--pad); padding: 4px 16px;
     background: var(--card); border: 1px solid var(--line); border-radius: 8px; display: flex; align-items: center; gap: 8px; }
   html:root .card.clipcard { grid-area: 1 / 3; }
@@ -683,7 +707,6 @@ html:root .peq > .bands { scrollbar-gutter: stable; }
   html:root .pkhist { display: inline-flex; }
 }
 @media (orientation: landscape) and (min-width: 900px) and (min-height: 500px) {
-  html:root .card.dspbar .swrow { flex: 1 1 auto; }
   html:root .card.dspbar .swrow > .ctl[data-k="dsp"] { flex: 1 1 auto !important; justify-content: space-between; }
   html:root .clipcard .clip > span:nth-child(2) { flex: 0 0 auto; white-space: nowrap; font-size: inherit; }
 }
@@ -703,11 +726,27 @@ html:root .peq > .bands { scrollbar-gutter: stable; }
    sections straight under DSP Engine when no player dropdown of the page's own shows (Material: its title picks the player;
    the bar left a gap there). Rows: 1 the strip, 2 the red bar, 3 an error, 4 on the section */
 @media (orientation: landscape) and (min-width: 900px) and (min-height: 500px) {
-  html:root body { grid-template-rows: minmax(44px, auto) auto auto auto auto minmax(0, 1fr) auto; }
   html:root .err:not(:empty) { grid-area: 3 / 2 / 4 / -1; margin: 12px 0 0 var(--pad); }
-  html:root .pickcard { grid-area: 4 / 1; }
-  html:root .tabwrap { grid-row: 5 / 7; }
-  html:root.sqdsp-nopick .tabwrap { grid-row: 2 / 7; }
-  html:root .support { grid-area: 7 / 1; }
-  html:root .tabpane.on { grid-area: 4 / 2 / -1 / -1; }
+}
+/* LANDSCAPE, review 2026-12-13. Rows: 1 the strip, 2 the red bar, 3 an error, 4 Reset's Save, 5 on the section (an empty
+   row takes no room, so nothing moves while none shows).
+   - Reset's Save (a Reset whose save failed: 'Not saved' and Save) its own card over the section, as the red bar: under
+     the DSP Engine switch, in the rail's top cell, it ran out of the cell over the info card and cut DSP Engine off (the
+     switch's card has no box here, above); portrait keeps it under the switch.
+   - 'No player is connected.' where a section's card goes (it fell into the strip's Clipping cell, square).
+   - 'Saved' under the info card, out of the flow (it widened the card's column: the Clipping card moved on every save). */
+@media (orientation: landscape) and (min-width: 900px) and (min-height: 500px) {
+  html:root body { grid-template-rows: minmax(44px, auto) auto auto auto auto auto minmax(0, 1fr) auto; }
+  html:root .pickcard { grid-area: 5 / 1; }
+  html:root .tabwrap { grid-row: 6 / 8; }
+  html:root.sqdsp-nopick .tabwrap { grid-row: 2 / 8; }
+  html:root .support { grid-area: 8 / 1; }
+  html:root .tabpane.on { grid-area: 5 / 2 / -1 / -1; }
+  html:root .card.dspbar > .dspacts { grid-area: 4 / 2 / 5 / -1; align-self: start; margin: 16px 0 0 var(--pad); padding: 8px 16px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  html:root .card.dspbar > .dspacts .applyrow { flex: 1 1 auto; justify-content: space-between; flex-wrap: nowrap; }
+  html:root #app > .card.note { grid-area: 5 / 2 / -1 / -1; align-self: start; margin: 16px 0 0 var(--pad); border: 1px solid var(--line);
+    border-radius: 8px; }
+  html:root .top { position: relative; }
+  html:root .top > .flash { position: absolute; left: 16px; top: calc(100% + 1px); line-height: 14px; white-space: nowrap; pointer-events: none; }
 }

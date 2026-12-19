@@ -56,11 +56,12 @@ sub logsummaryQuery {
 
     Plugins::SqueezeDSP::Utils::debug("Opening log file " . $Plugins::SqueezeDSP::Plugin::logfile . " for " . $clientID);
     if (! -e $Plugins::SqueezeDSP::Plugin::logfile) {
-        Plugins::SqueezeDSP::Utils::debug("Log file does not exist: $Plugins::SqueezeDSP::Plugin::logfile");
+        Plugins::SqueezeDSP::Utils::debugOnce( 'logfile', "Log file does not exist: $Plugins::SqueezeDSP::Plugin::logfile" );
         $request->addResult("trackcount", 0);
         $request->setStatusDone();
         return;
     }
+    Plugins::SqueezeDSP::Utils::debugOnce('logfile');   # there now: a later absence is logged again
 
     open(FILE, "<$Plugins::SqueezeDSP::Plugin::logfile") or die("Could not open log file. $!\n");
     while(<FILE>) {
@@ -225,80 +226,57 @@ sub saveallCommand {
     Plugins::SqueezeDSP::Utils::debug("DSP off before and after the save: the track is not re-opened") if $off;
 
     # Force DSP reload by seeking (if player available) - DO THIS BEFORE setStatusDone
-    if ($client && !$off) {
-        my $controller = $client->controller();
-        if ($controller) {
-            my $song = $controller->playingSong();
-            if ($song) {
-                my $current_track = $song->track();
-                if ($current_track) {
-                    # Define included protocols
-                    my @included_protocols = qw(file http https smb nfs afp tidal spotify deezer qobuz hls);
-                    # Define excluded file extensions
-                    my @excluded_extensions = qw(wma wmal wmap);
-                    # Get track URL
-                    my $current_url = $current_track->url;
-                    my $source = '';
-                    my $extension = '';
-                    # Extract protocol and extension
-                    if ($current_url) {
-                        ($source) = $current_url =~ m{^(\w+):};
-                        $source = lc($source) if defined $source;
-                        ($extension) = $current_url =~ /\.([a-z0-9]+)$/i;
-                        $extension = lc($extension) if defined $extension;
-                    }
-                    
-                    # Check if protocol is allowed
-                    my $is_allowed_protocol = 0;
-                    if ($source) {
-                        $is_allowed_protocol = grep { $_ eq $source } @included_protocols;
-                    }
-                    
-                    # Only proceed if allowed protocol and not excluded extension
-                    if ($is_allowed_protocol && (!$extension || !grep { $_ eq $extension } @excluded_extensions)) {
-                        # Get player state using controller methods
-                        my $was_playing = $client->isPlaying();
-                        my $paused = $controller->isPaused();
-                        my $current_position = $controller->playingSongElapsed();
-                        my $track_duration = $controller->playingSongDuration();
+    my $controller = ( $client && !$off ) ? $client->controller() : undef;
+    my $song = $controller ? $controller->playingSong() : undef;
+    if ( $controller && ref $song ) {
+        # Every source re-opens through the new rules (Simon 2026-12-18: "all sourvse need to start anmd aply
+        # settings"), whatever its protocol or format (Fox's list of twelve protocols and his WMA exclusion
+        # gone: Radio Paradise interactive kept the old settings, proved on the rig)
+        my $was_playing = $client->isPlaying();
+        my $paused = $controller->isPaused();
+        my $current_position = $controller->playingSongElapsed();
+        my $track_duration = $controller->playingSongDuration();
 
-                        # Validate seek conditions
-                        if (($was_playing || $paused) && defined $current_position && defined $track_duration && $track_duration > 0) {
-                            # The song caches how it can seek, worked out from the rule it
-                            # matched (Song.pm:822; status polls fill it). The rules may just
-                            # have changed, so let the seek work it out again.
-                            $song->_canSeek(undef) if $song->can('_canSeek');
+        if (($was_playing || $paused) && defined $current_position && defined $track_duration && $track_duration > 0) {
+            # The song caches how it can seek, worked out from the rule it
+            # matched (Song.pm:822; status polls fill it). The rules may just
+            # have changed, so let the seek work it out again.
+            $song->_canSeek(undef) if $song->can('_canSeek');
 
-                            if (!$song->canSeek()) {
-                                # Under the new rules LMS cannot start this track part way in, and a
-                                # seek it cannot do re-opens the track from 0:00 (_JumpToTime does not
-                                # ask, StreamingController.pm:1092-1142): the change waits for the next track
-                                Plugins::SqueezeDSP::Utils::debug("DSP reload skipped: the track cannot seek under the new rules, the change applies from the next track");
-                            } elsif ($paused) {
-                                # LMS's own paused seek (_JumpPaused, StreamingController.pm:1051-1090):
-                                # the stream closes now, and resuming re-opens it at this point through
-                                # the new rules, so the position is kept and the player stays paused
-                                $client->execute(['time', $current_position]);
-                                Plugins::SqueezeDSP::Utils::debug("DSP reload triggered: Paused, the track re-opens at $current_position on resume");
-                            } else {
-                                # Calculate new position (0.5s forward)
-                                my $seek_amount = 0.5;
-                                my $new_position = $current_position + $seek_amount;
-
-                                # Only seek if we're not at/near end of track
-                                if ($new_position < $track_duration - 0.1) {
-                                    $client->execute(['time', $new_position]);
-                                    Plugins::SqueezeDSP::Utils::debug("DSP reload triggered: Playing track advanced to $new_position");
-                                } else {
-                                    Plugins::SqueezeDSP::Utils::debug("Skipping seek near end of track (position: $current_position, duration: $track_duration sec)");
-                                }
-                            }
-                        }
-                    } else {
-                        Plugins::SqueezeDSP::Utils::debug("Skipping seek for protocol: $source, extension: $extension");
-                    }
+            if (!$song->canSeek()) {
+                # LMS cannot start it part way in under the new rules (APE, MPEG-4 SLS, Musepack, MOV, a remote
+                # source whose handler cannot seek): it restarts at 0:00 (Simon 2026-12-18: "any track that cant seek
+                # restarts at 0"). Playing: LMS plays the item again (its jump to the item, Commands.pm playlist
+                # index; `time 0` and '+0' ask the handler, which Radio Paradise interactive refuses on the rig).
+                # Paused: LMS's own restart of the current track ('+0', Commands.pm:980-985); a paused seek it
+                # cannot do it would ignore (_JumpPaused, StreamingController.pm:1068-1073), so with
+                # restartIfNoSeek it stops the player, and Play starts the track from 0:00 through the new rules
+                if ($paused) {
+                    $client->execute(['playlist', 'index', '+0']);
+                    Plugins::SqueezeDSP::Utils::debug("DSP reload triggered: paused, the track cannot seek under the new rules: LMS's restart asked (it stops the player; Play starts it from 0:00)");
+                } else {
+                    $client->execute(['playlist', 'index', $song->index]);
+                    Plugins::SqueezeDSP::Utils::debug("DSP reload triggered: the track cannot seek under the new rules, restarted from 0:00");
                 }
+            } elsif ($paused) {
+                # LMS's own paused seek (_JumpPaused, StreamingController.pm:1059-1098):
+                # the stream closes now, and resuming re-opens it at this point through
+                # the new rules, so the position is kept and the player stays paused
+                $client->execute(['time', $current_position]);
+                Plugins::SqueezeDSP::Utils::debug("DSP reload triggered: Paused, the track re-opens at $current_position on resume");
+            } else {
+                # 0.5 s on; in a track's last 0.6 s, to just short of its end instead, so it still re-opens and the
+                # next track, which LMS may already have streamed through the old rules, is streamed again after it
+                # (a seek drops the stream ahead; proved on the rig 2026-12-18)
+                my $new_position = $current_position + 0.5;
+                $new_position = $track_duration - 0.2 if $new_position >= $track_duration - 0.1;
+                $client->execute(['time', $new_position]);
+                Plugins::SqueezeDSP::Utils::debug("DSP reload triggered: Playing track advanced to $new_position");
             }
+        } elsif ($was_playing && !$track_duration && $song->isLive) {
+            # a live stream (LMS's own test, _RetryOrNext): nothing to seek; time 0 is LMS's restart (_JumpToTime)
+            $client->execute(['time', 0]);
+            Plugins::SqueezeDSP::Utils::debug("DSP reload triggered: live stream, restart asked (time 0; its protocol handler may refuse it)");
         }
     }
 
@@ -452,6 +430,7 @@ sub readClientSettings {
     $request->addResult('debug_log', Plugins::SqueezeDSP::Binary::debugOn());
 
     if (open(my $fh, '<', $myJSONFile)) {
+        Plugins::SqueezeDSP::Utils::debugOnce("settings:$myJSONFile");   # there now: a later absence is logged again
         local $/;
         my $jsonContent = <$fh>;
         close $fh;
@@ -461,7 +440,7 @@ sub readClientSettings {
         $request->setStatusDone();
     } else {
 		# probably a new player
-        Plugins::SqueezeDSP::Utils::debug("No settings file found for $myJSONFile - returning empty defaults");
+        Plugins::SqueezeDSP::Utils::debugOnce( "settings:$myJSONFile", "No settings file found for $myJSONFile - returning empty defaults" );
         $request->addResult('json', '{}');
         $request->addResult('clientName', $client->name);
        	$request->addResult('revision', $Plugins::SqueezeDSP::Plugin::revision);

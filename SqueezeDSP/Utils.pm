@@ -22,6 +22,19 @@ sub debug {
     $Plugins::SqueezeDSP::Plugin::log->info($thisapp . ": " . $txt . "\n");
 }
 
+# A failure a repeated request meets again (a player's settings file or the engine's log not there yet, at each of the
+# page's re-reads) logged once while it lasts, and again only once it has cleared (Simon 2026-12-18: "we should not be
+# logging consistently the same error"): debugOnce( key, text ) logs the text when it differs from the last for that key;
+# debugOnce( key ) marks it cleared
+my %ONCE;
+sub debugOnce {
+    my ( $key, $txt ) = @_;
+    if ( !defined $txt ) { delete $ONCE{$key}; return }
+    return if defined $ONCE{$key} && $ONCE{$key} eq $txt;
+    $ONCE{$key} = $txt;
+    debug($txt);
+}
+
 sub oops {
     my ($client, $desc, $message) = @_;
     $Plugins::SqueezeDSP::Plugin::log->warn("oops: " . $desc . ' - ' . $message);

@@ -25,11 +25,65 @@ package Plugins::SqueezeDSP::Gapless;
 # its own (the engine's --tail); nothing queues it.
 use strict;
 use File::Spec;
+use Scalar::Util qw(weaken refaddr);
 
 my @FIELDS = qw(continues prev this follows next exact);
 
 # each player's last stream of ours, the command as LMS will run it (tail)
 my %LAST;
+
+# each player's streams of ours for the songs in LMS's queue: the song playing and at most the one streamed after it
+# (StreamingController _roomInQueue, :1006-1009), { refaddr of the song => { command, source, song (weak) } }, set at each
+# stream's start, where the command is seen once (the wrap, Upsample.pm), and a song LMS has let go of dropped then. LMS
+# keeps no stream's command, and the Signal tab reads what runs for the song playing, also while the next one streams
+# (Simon 2026-12-18: "Its just a readout of whats being done"; Status::_commandRows). source: the source as LMS handed it
+# to the rule (_source), which a command whose engine reads a header does not state (Simon 2026-12-19: "you are not using
+# the sources rate")
+my %SONGS;
+
+# this song's stream of ours to player $id, its entry, or undef (none of ours, or a song LMS no longer holds)
+sub streamOf {
+    my ( $id, $song ) = @_;
+    return undef unless defined $id && ref $song;
+    my $e = ( $SONGS{$id} || {} )->{ refaddr($song) };
+    return ( $e && ref $e->{song} && refaddr( $e->{song} ) == refaddr($song) ) ? $e : undef;
+}
+
+# The source as LMS hands it to the rule that streams it: { rate, channels } as $SAMPLERATE$ and $CHANNELS$ carry them
+# (TranscodingHelper.pm 450-452: the track's, or LMS's 44100 and 2 where it has none), which our stream start acts on
+# (Upsample's target, the now-playing hook), and bits, the track's own depth, none where it states none (an MP3; LMS's
+# $SAMPLESIZE$ is 16 there). Not LMS's now playing: for a stream through us that is what we send the player (Song.pm
+# 639-654, our hook), which a service may report as its track's (Radio Paradise's getMetadataFor gives
+# $song->samplerate: 176.4k 24-bit for its 44.1k FLAC, rig 2026-12-19)
+sub _source {
+    my ( $t, $song ) = @_;
+    my $bits = eval { $song->currentTrack->samplesize };
+    return { rate => $t->{sampleRate}, channels => $t->{channels},
+             bits => ( defined $bits && $bits =~ /^\d+$/ && $bits > 0 ) ? 0 + $bits : undef };
+}
+
+# at a stream's start: the songs LMS no longer holds dropped, and the entry of the song it streams (the queue's first) set
+# to this command and its source, or dropped for a stream not ours (undef). The same song's stream opened again (a seek, a
+# save's restart, a resume, a reconnect) keeps whether LMS had it playing (played: Status::_plays)
+sub _keep {
+    my ( $id, $queue, $command, $source ) = @_;
+    return unless defined $id && ref $queue eq 'ARRAY';
+    my %held = map { ( refaddr($_) => 1 ) } grep { ref } @$queue;
+    my $s = $SONGS{$id} ||= {};
+    delete $s->{$_} for grep { !$held{$_} || !ref $s->{$_}{song} } keys %$s;
+    if ( my $song = $queue->[0] ) {
+        if ( defined $command ) {
+            my $old = $s->{ refaddr($song) };
+            my $e = { command => $command, source => $source, ( $old && $old->{played} ? ( played => 1 ) : () ) };
+            weaken( $e->{song} = $song );
+            $s->{ refaddr($song) } = $e;
+        }
+        else {
+            delete $s->{ refaddr($song) };
+        }
+    }
+    delete $SONGS{$id} unless %$s;
+}
 
 # A player that needs a stream's true length before its first byte (a UPnP or bridged player that gets stuck at the end
 # of a track) has our own per-player option on: "Exact track length" (ExactLength 1 in its settings). Ours alone: no
@@ -147,7 +201,12 @@ sub read_note {
 sub streamStart {
     my ( $t, $command ) = @_;
     unless ( ours($t) ) {
-        delete $LAST{ $t->{clientid} } if ref $t eq 'HASH' && defined $t->{clientid};
+        if ( ref $t eq 'HASH' && defined $t->{clientid} ) {
+            delete $LAST{ $t->{clientid} };
+            # the song streamed again not through us (DSP off, a DSD source left untouched): none for it either
+            my $c = eval { Slim::Player::Client::getClient( $t->{clientid} )->controller };
+            _keep( $t->{clientid}, ( $c && eval { $c->songqueue } ), undef );
+        }
         return 0;
     }
     $LAST{ $t->{clientid} } = $command if defined $command && defined $t->{clientid};
@@ -155,6 +214,7 @@ sub streamStart {
     my $c = $client->controller or return 0;
     my $q = eval { $c->songqueue } || [];
     my $song = $q->[0] or return 0;
+    _keep( $t->{clientid}, $q, $command, _source( $t, $song ) );
     my ( $continues, $prev ) = ( 0, '' );
     if ( @$q == 2 && !$song->seekdata && !$t->{start} ) {
         my $st = eval { $q->[1]->status } // -1;

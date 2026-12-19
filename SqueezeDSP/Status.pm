@@ -2,9 +2,13 @@ package Plugins::SqueezeDSP::Status;
 # The live signal path of one player, for the SqueezeDSP page (docs/fork-plan.md, round 2): what
 # LMS is playing, what the running pipeline does with it, and how fast that pipeline works.
 #
-# The pipeline is read from the processes LMS is running for the player, not from its settings,
-# so the page shows what RUNS: the precision soxr was handed, the phase sox was handed, the rate
-# the engine was told. LMS starts a rule through /bin/sh (open2 or a piped open), so the stages
+# The Signal tab's SRC, DSP and Output rows are read from the command LMS built for the playing track's stream (Gapless
+# streamOf, fromCommand), not from its settings, on every OS: what RUNS, the precision soxr was handed, the phase sox was
+# handed, the rate and channels the engine was told (as the engine runs them: _asRun); the Source row and a command that
+# states no source (an engine reading a header) take the source as LMS handed it to the rule (Gapless _source), never
+# LMS's now playing, which for a stream through us is what we send the player. The figures and the Debug tab's
+# Stages are read from the processes LMS is running for the player (Linux /proc, measure). LMS starts a rule through
+# /bin/sh (open2 or a piped open), so the stages
 # are that shell's children; the engine is the one whose command line names the player
 # (--Clientid=<id>). Except for a LOCAL FILE: LMS ends that command with ' &' (no socket, so
 # Song.pm:573 passes no noPipe and TranscodingHelper.pm:663-665 adds it), the shell starts the
@@ -38,7 +42,8 @@ package Plugins::SqueezeDSP::Status;
 # is with the player (the FiiO buffers 15-20 s of 384k) its pipeline exits, and the next track's
 # starts a few seconds before the change (rig 2026-10-24). So the report remembers each player's last
 # measurement with the STREAM it was taken from: a finished track keeps its final figures, and a
-# pipeline running for the song after the playing one is said to be the next track's. Not with the
+# pipeline running for the song after the playing one gives the figures only (the rows stay the playing
+# track's until the change, Simon 2026-12-18). Not with the
 # song: a seek re-opens the SAME song (StreamingController.pm:1092-1142 hands _Stream the playing
 # song), and so does every DSP change saved here, so a song can be one stream through us and the
 # next one straight past us. LMS makes one stream controller per open (Song.pm:665) and drops or
@@ -256,12 +261,18 @@ sub pipelinePids {
 # a player's remembered engine and measurement dropped (the tests start each case clean)
 sub forget { delete $cache{ $_[0] }; delete $last{ $_[0] }; delete $fill{ $_[0] } }
 
-# What a stage is, from its command line (a Windows path too, from LMS's command there: streamOutput)
+# A stage's program by name, from the path LMS found it at: no folder, no .exe (a Windows server's command)
+sub _bin {
+    my $bin = lc( ( split m{[/\\]}, $_[0][0] // '' )[-1] // '' );
+    $bin =~ s/\.exe$//;
+    return $bin;
+}
+
+# What a stage is, from its command line
 sub _role {
     my ( $argv, $isEngine ) = @_;
     return 'dsp' if $isEngine;
-    my $bin = lc( ( split m{[/\\]}, $argv->[0] // '' )[-1] // '' );
-    $bin =~ s/\.exe$//;
+    my $bin = _bin($argv);
     my $args = join( ' ', @$argv[ 1 .. $#$argv ] );
     if ( $bin eq 'ffmpeg' ) {
         # the DSD rule's ffmpeg (TemplateConfig.pm $DSD) decodes a DSF or DFF file, and resamples it too
@@ -307,12 +318,12 @@ sub _resampler {
         my $args = join( ' ', @{ $s->{argv} } );
         # our engine's own DSD decode (TemplateConfig _dsdEngine, 0.3.13): one process reads the DSF and decodes it to
         # --samplerate with its own linear-phase filters, then runs the DSP; its low-pass and gain are the player's
-        # settings unless its command line gives them (report fills them in: _dsdSettings)
+        # settings unless its command line gives them (fromCommand fills them in: _dsdSettings)
         if ( $s->{role} eq 'dsp' ) {
             my $a = _engineArgs( $s->{argv} );
             if ( uc( $a->{formatin} // '' ) eq 'DSD' && ( $a->{samplerate} // '' ) =~ /^(?:\d+|native)$/i ) {
-                # native (the native round): no rate change, the DSP at the source's DSD rate (measure sets the target);
-                # its integrator is the player's (report fills it in: _dsdSettings)
+                # native (the native round): no rate change, the DSP at the source's DSD rate (fromCommand and measure set
+                # the target); its integrator is the player's (fromCommand fills it in: _dsdSettings)
                 my $native = $a->{samplerate} !~ /^\d+$/;
                 return { tool => 'decoder', phase => 'linear', dsd => 1,
                          ( $native ? ( native => 1 ) : ( target => 0 + $a->{samplerate} ) ),
@@ -325,10 +336,10 @@ sub _resampler {
             return { tool => 'soxr', phase => 'linear', target => 0 + $1, precision => 0 + $2, steep => 0 + $3,
                      passband => defined $4 ? 0 + $4 : 0, ( $s->{role} eq 'dsd' ? ( dsd => 1 ) : () ) };
         }
-        if ( $s->{role} eq 'dsd' && $s->{argv}[0] =~ m{(?:^|/)sox$}i && $args =~ / rate -v -L (\d+)$/ ) {
+        if ( $s->{role} eq 'dsd' && _bin( $s->{argv} ) eq 'sox' && $args =~ / rate -v -L (\d+)$/ ) {
             return { tool => 'sox', phase => 'linear', target => 0 + $1, passband => 0, steep => 0, dsd => 1 };
         }
-        if ( $s->{role} eq 'dsd' && $s->{argv}[0] =~ m{(?:^|/)dsdplay$}i && join( ' ', map { $_ // '' } @{ $s->{argv} }[ 1, 2 ] ) eq '-R vL' ) {
+        if ( $s->{role} eq 'dsd' && _bin( $s->{argv} ) eq 'dsdplay' && join( ' ', map { $_ // '' } @{ $s->{argv} }[ 1, 2 ] ) eq '-R vL' ) {
             # its first -r: the file, a full path, comes last
             my ($r) = map { $s->{argv}[ $_ + 1 ] } grep { $s->{argv}[$_] eq '-r' } 3 .. $#{ $s->{argv} } - 1;
             return { tool => 'soxr', phase => 'linear', target => 0 + $r, precision => 28, passband => 0, steep => 0, dsd => 1 }
@@ -454,18 +465,51 @@ sub stagesOf {
 # takes it (_dsdOut, the player's settings where the command does not say). No /proc, so on every platform; LMS 9.2's
 # now playing reads it at each stream's start (NowPlaying.pm).
 sub streamOutput {
-    my ( $command, $id, $srcRate, $client ) = @_;
+    my $r = fromCommand(@_);   # (one reading of a command: the Signal tab's rows are fromCommand's too, 2026-12-14)
+    return $r ? $r->{output} : undef;
+}
+
+# Our engine's arguments as it runs them, where it does not run what they ask (LyrionDSPProcessAudio, a DSD file in and DSF
+# out; code review 2026-12-16): the player's DSDGain is for DSD to PCM, so 0 there unless a flag gives one; and native with
+# a DSD rate out under the file's runs at DXD (nothing of ours takes the DSP's output down a DSD rate)
+sub _asRun {
+    my ( $argv, $srcRate, $client ) = @_;
+    my $a = _engineArgs($argv);
+    return $argv unless uc( $a->{formatin} // '' ) eq 'DSD' && uc( $a->{formatout} // '' ) eq 'DSF';
+    my @v = @$argv;
+    push @v, '--dsdgain=0' unless defined $a->{dsdgain};
+    if ( lc( $a->{samplerate} // '' ) eq 'native' && ( $srcRate // '' ) =~ /^\d+$/ ) {
+        my $out = _dsdOut( $client, $srcRate, $a )->{rate};
+        @v = map { /^--samplerate=/i ? '--samplerate=352800' : $_ } @v if $out && $out < $srcRate;
+    }
+    return \@v;
+}
+
+# The Signal tab's rows from the command LMS built for a song's stream of ours (Gapless::streamOf), read as
+# measure reads a running pipeline: the same roles, engine arguments, resampler, rates and output; no /proc, so on every
+# platform (Simon's plan, steps 3-4, 2026-12-14: the same as /proc's in all 461 polls of the live test, every case). undef
+# when the command has no engine of player $id. $srcChannels is the track's channel count, for the routes whose engine
+# command carries none (the engine reading a WAV or AIFF file itself, DSD in): what LMS gives $CHANNELS$
+# (TranscodingHelper.pm:450, the track's channels or 2).
+sub fromCommand {
+    my ( $command, $id, $srcRate, $client, $srcChannels ) = @_;
     my $want = '--clientid=' . lc( $id // '' );
     my ( @stages, $a );
     for my $argv ( stagesOf($command) ) {
         my $isEngine = scalar grep { lc($_) eq $want } @$argv;
+        $argv = _asRun( $argv, $srcRate, $client ) if $isEngine;
         $a = _engineArgs($argv) if $isEngine;
         push @stages, { argv => $argv, role => _role( $argv, $isEngine ) };
     }
     return undef unless $a;
-    my ( undef, $dspRate ) = _rates( $a, $srcRate );
+    my ( $rate, $dspRate ) = _rates( $a, $srcRate );
     my $dsf = uc( $a->{formatout} // '' ) eq 'DSF' ? _dsdOut( $client, $srcRate, $a ) : undef;
-    return _output( $stages[-1], { %$a, samplerate => $dspRate }, $dsf );
+    my $res = _resampler(@stages) // _engineUp( $a, $rate );
+    $res->{target} = $rate if $res && $res->{native} && defined $rate && $rate =~ /^\d+$/;
+    _dsdSettings( $client, $res ) if ( ( $res || {} )->{tool} // '' ) eq 'decoder';
+    return { resampler => $res, dsp => { rate => $dspRate, bitsin => $a->{bitsin}, float => ( ( $a->{bitsin} // 0 ) == 32 ? 1 : 0 ),
+                                         channels => $a->{channels} // ( $srcChannels || 2 ) },
+             output => _output( $stages[-1], { %$a, samplerate => $dspRate }, $dsf ) };
 }
 
 # The running pipeline of one player, measured: its stages (role, CPU), the engine's own speed, what it was
@@ -549,7 +593,7 @@ sub measure {
         stage_ms  => $es->{stages},
         stages    => \@out,
         resampler => $res,
-        dsp       => { rate => $dspRate, bitsin => $a->{bitsin}, float => ( ( $a->{bitsin} // 0 ) == 32 ? 1 : 0 ) },
+        dsp       => { rate => $dspRate, bitsin => $a->{bitsin}, float => ( ( $a->{bitsin} // 0 ) == 32 ? 1 : 0 ), channels => $ch },
         output    => _output( $stages[-1], { %$a, samplerate => $dspRate }, $dsf ),
     };
 }
@@ -598,8 +642,8 @@ sub _figures {
 
 # _reportOnly (0.1.72.46): a server with no /proc (macOS, Windows) cannot see the pipeline, so the engine's own report
 # alone, while it is fresh: no older than $FRESH seconds (the engine rewrites it every second from its start; its pid
-# cannot be checked here). Its speed and busiest stage; no stages, so the page draws no signal path rows (what each
-# stage costs, the resampler, the output: /proc's).
+# cannot be checked here). Its speed and busiest stage; no stages, so the Debug tab has no Stages row (what each costs:
+# /proc's). The SRC, DSP and Output rows are the stream command's there too (report).
 our $FRESH = 3;
 
 sub _reportOnly {
@@ -623,6 +667,11 @@ sub _now {
         my ( $k, $from ) = @$_;
         $n{$k} = $t->{$from} if defined $t->{$from} && length $t->{$from};
     }
+    # the Signal tab's Replay Gain (2026-12-13): the gain on the playing song (Utils::_showGain puts the engine's there), from
+    # this same query; LMS gives it for the playing track only (Queries.pm 4095/4119), so none for an index (the Signal tab
+    # is the playing track's, Simon 2026-12-18)
+    $n{replay_gain} = 0 + $res->{replay_gain}
+        if !defined $index && defined $res->{replay_gain} && $res->{replay_gain} =~ /^\s*-?\d+(?:\.\d+)?\s*$/;
     return \%n;
 }
 
@@ -678,7 +727,7 @@ sub report {
     my $controller = eval { $client->controller };
     my $stream     = eval { $controller->songStreamController };
 
-    # LMS already streams the next track (gapless): the pipeline running is that track's
+    # LMS already streams the next track (gapless): the pipeline running is that track's (its rate and title for the figures)
     my $next;
     if ( ref $playing && ref $streaming && refaddr($playing) != refaddr($streaming) ) {
         my $index = eval { $streaming->index };
@@ -690,8 +739,6 @@ sub report {
 
     # whether LMS holds a stream for the player: only its controller can say (every LMS client has one, Client.pm:312)
     my $m = measure( $id, ( $next || $now )->{rate}, ref $controller ? ( ref $stream ? 1 : 0 ) : undef, sub { _dsdOut( $client, @_ ) } );
-    _dsdSettings( $client, $m->{resampler} ) if ( ( $m->{resampler} || {} )->{tool} // '' ) eq 'decoder';
-    $m->{bypassed} = 1 if $m->{running} && eval { _bypassed( $client, $m ) };
     if ( $m->{running} ) {
         # the engine's fill, or the player's last one, named by its track (a gapless change never runs flat out)
         if ( defined $m->{realtime} ) {
@@ -703,7 +750,6 @@ sub report {
         }
         $last{$id} = { stream => $stream, m => {%$m} };
         weaken( $last{$id}{stream} ) if ref $stream;
-        $m->{next} = $next if $next;
     }
     elsif ( ref $playing && $now->{mode} ne 'stop' && _sent( $controller, $playing, $streaming ) ) {
         # no pipeline, a track playing or paused (a stopped player keeps its last song) whose stream
@@ -719,26 +765,68 @@ sub report {
             $m->{finished} = 1;
         }
     }
+    # the Signal tab's Source, SRC, DSP and Output rows: what runs for the track playing, read from the command LMS built for
+    # its stream on every OS (Simon 2026-12-14, step 3's "yes"), kept for each song in LMS's queue (Gapless::streamOf), so
+    # the playing track's until LMS's track change, the next one's ready when it comes (Simon 2026-12-19: "The display
+    # should only chnage when the track chnages, the cached ahead tracks readout would be known ahead already so should then
+    # apply when it swithes"). The source as LMS handed it to our rule (Gapless _source), never its now playing, which for
+    # a stream through us is what we send the player. Nothing asked of LMS, nothing changed. None while nothing plays, or
+    # for a track not streamed through us. /proc's stays for the Debug tab's Stages and the figures above
+    my $s = _plays( $now, $playing, $id );
+    my $r = $s ? _commandRows( $client, $s ) : undef;
+    if ($r) {
+        @$m{qw(resampler dsp output)} = @$r{qw(resampler dsp output)};
+        my $src = $s->{source} || {};
+        defined $src->{rate} ? ( $now->{rate} = $src->{rate} ) : delete $now->{rate};
+        defined $src->{bits} ? ( $now->{bits} = $src->{bits} ) : delete $now->{bits};
+    }
+    else {
+        # no readout: no Source row either (the page draws it from these), never now playing's figures, which for a stream
+        # through us are what we send (rig 2026-12-19: Radio Paradise's 176.4k 24-bit while LMS buffered its start)
+        delete @$m{qw(resampler dsp output)};
+        delete @$now{qw(type rate bits)};
+    }
     return { now => $now, pipeline => $m };
 }
 
-# A pipeline with no resampler although Upsample is on for the player, because its track is already at its
-# target: the stream start gave it the rule the player has with Upsample off (Upsample::_tokenize). Judged by
-# the same rule (Upsample::pick) from the rate the engine reads, so a pipeline started before Upsample was
-# switched on, at another rate, is not called bypassed. A DSD track never is: its own rule always takes it
-# to the target (Configuration.pm dxdTarget), so the engine's rate is the target whatever the resampler.
-# The targets are those of the pipeline's own output: a PCM-mode player's FLAC rules stop at FLAC's cap.
-# A reduced stream (MP3, Opus, Ogg) is never upsampled, so never bypassed either.
-sub _bypassed {
-    my ( $client, $m ) = @_;
-    return 0 if $m->{resampler};
-    return 0 if ( $m->{output} || {} )->{reduced};
-    return 0 if grep { ( $_->{role} // '' ) eq 'dsd' } @{ $m->{stages} || [] };
-    my $rate = ( $m->{dsp} || {} )->{rate};
-    return 0 unless defined $rate && $rate =~ /^\d+$/ && $rate > 0;
-    my $spec = Plugins::SqueezeDSP::Configuration::upsampleSpec( $client, Plugins::SqueezeDSP::Configuration::clientPrefs($client),
-        ( $m->{output} || {} )->{format} ) or return 0;
-    return Plugins::SqueezeDSP::Upsample::pick( $rate, $spec->{f44}, $spec->{f48} ) == $rate ? 1 : 0;
+# The playing song's stream of ours (Gapless::streamOf, player $id) while the song plays by LMS's own record, else 0 (Simon
+# 2026-12-18: "If nothing plays its not going to display anything and thats it"): not while stopped; not a song LMS failed
+# to open or stream (STATUS_FAILED: Song.pm 507/570, StreamingController.pm 763/2315); not one finished at a stop
+# (STATUS_FINISHED, only ever set there: :606, 2247), which stays LMS's playing song, the queue's last, until the next
+# track starts (rig 2026-12-18: the last track's rows under a failed play); yes once LMS has it playing (STATUS_PLAYING,
+# set at its track change, _Playing :366-370) and while paused (_pauseStreaming sets READY, :471). While it says play and
+# the song is not playing yet (its stream opened and buffering, or not opened): only a song it had playing, its stream
+# opened again (a seek, a save's restart, a resume, a reconnect: the same song, _JumpToTime :1118-1149; Gapless keeps
+# played), so a play that never starts shows nothing (rig 2026-12-19: a missing file's own stream ran ~1.5 s before LMS
+# failed it) and a re-opened one does not blink. The stream is looked up only for a song that may play
+sub _plays {
+    my ( $now, $song, $id ) = @_;
+    my $mode = $now->{mode} // 'stop';
+    return 0 unless ref $song && $mode ne 'stop';
+    my $st = eval { $song->status };
+    return 0 if defined $st && ( $st == Slim::Player::Song::STATUS_FAILED() || $st == Slim::Player::Song::STATUS_FINISHED() );
+    my $s = Plugins::SqueezeDSP::Gapless::streamOf( $id, $song ) or return 0;
+    return $s unless defined $st;
+    if ( $st == Slim::Player::Song::STATUS_PLAYING() ) {
+        $s->{played} = 1;
+        return $s;
+    }
+    return $s if $mode eq 'pause' || $s->{played};
+    return 0;
+}
+
+# the rows of a stream of ours ($s, Gapless::streamOf's entry), read as a running pipeline's (fromCommand) with its source
+# as LMS handed it to the rule (rate and channels: the routes whose command states none, an engine that reads a header):
+# read once and kept on the entry; a reading that dies is not kept, the next poll reads again
+sub _commandRows {
+    my ( $client, $s ) = @_;
+    unless ( $s->{rows} ) {
+        my $src  = $s->{source} || {};
+        my $read = eval { fromCommand( $s->{command}, $client->id, $src->{rate}, $client, $src->{channels} ) };
+        return undef if $@;
+        $s->{rows} = { read => $read };
+    }
+    return $s->{rows}{read};
 }
 
 # Our engine's DSD decode: its low-pass and gain as the engine takes them, the player's DSDCutoff and DSDGain (read
