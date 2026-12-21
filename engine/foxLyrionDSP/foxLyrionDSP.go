@@ -196,8 +196,8 @@ func main() {
 	if st := myProcessor.StageTimes(); st != "" {
 		myLogger.Info("stage time per second of audio: " + st)
 	}
-	// (0.1.72.46) the engine's speed while it played: the runs of its lead (none on Windows, or for a stream too short)
-	if rs := myProcessor.RunsSpeed(); rs != "" {
+	// (SqueezeDSP fork) the engine's speed while it played: the audio over the time it worked (gipsySpeed.Work)
+	if rs := myProcessor.Speed(); rs != "" {
 		myLogger.Info("speed while playing: " + rs)
 	}
 	// Close the output file after all processing is done

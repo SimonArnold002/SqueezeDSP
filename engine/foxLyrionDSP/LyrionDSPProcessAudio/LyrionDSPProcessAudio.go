@@ -69,8 +69,8 @@ type AudioProcessor struct {
 	// (SqueezeDSP fork) every stage's meter, the route's order (attachMeters): each stage's own time, live in the speed
 	// file and at the end in the log (StageTimes)
 	Meters []*gipsySpeed.Meter
-	// (0.1.72.46) the runs the engine's lead makes while it plays (attachMeters, attachLead): its speed after the fill
-	runs *gipsySpeed.Runs
+	// the time the stages worked, joined (attachMeters): the speed the page shows (reportSpeed)
+	work *gipsySpeed.Work
 	// the plugin's gapless note and what the engine decides from it (gapless.go)
 	gapless gaplessState
 	length  lengthState // the stream's place in the continuous stream, and its exact count (length.go)
@@ -921,13 +921,9 @@ func (ap *AudioProcessor) ProcessAudio() {
 	ap.Logger.Debug(errorText + "Setup Audio Channels")
 	meters := ap.attachMeters(true)
 	lead := ap.attachLead()
-	entry := DecodedSamplesChannel
-	if lead != nil {
-		entry = ap.entryStage(DecodedSamplesChannel, &wg)
-	}
 
 	wg.Add(1)
-	go ap.channelSplitter(ap.upsampleStage(ap.tailStage(ap.countStage(entry, decodedBuffer, &wg), decodedBuffer, &wg), decodedBuffer, &wg), audioChannels, &wg)
+	go ap.channelSplitter(ap.upsampleStage(ap.tailStage(ap.countStage(DecodedSamplesChannel, decodedBuffer, &wg), decodedBuffer, &wg), decodedBuffer, &wg), audioChannels, &wg)
 	encodeIn := ap.lengthStage(mergedChannel, &wg) // the exact count, the last stage before the encoder (length.go)
 
 	// Convolution setup
@@ -1037,7 +1033,8 @@ func (ap *AudioProcessor) ProcessAudio() {
 
 // attachMeters gives each stage of the route its meter before any of them starts: the decoder's reader (ours for DSD,
 // else the WAV reader, as DecodeSamples picks), the upsampler (with one), with the DSP each channel's convolver and the
-// merger, then the encoder; and the encoder its fill, the engine's speed. The splitter only slices and sends.
+// merger, then the encoder; each tells its time to the engine's Work, its speed (reportSpeed). The splitter only slices
+// and sends.
 func (ap *AudioProcessor) attachMeters(dsp bool) []*gipsySpeed.Meter {
 	dec := &gipsySpeed.Meter{Name: "decoder", Rate: ap.Decoder.SampleRate}
 	if ap.Decoder.DSDReader != nil {
@@ -1060,18 +1057,19 @@ func (ap *AudioProcessor) attachMeters(dsp bool) []*gipsySpeed.Meter {
 		ms = append(ms, ap.mergeMeter)
 	}
 	ap.Encoder.Meter = &gipsySpeed.Meter{Name: "encoder", Rate: ap.Encoder.SampleRate}
-	ap.Encoder.Fill = &gipsySpeed.Fill{}
-	ap.runs = &gipsySpeed.Runs{}
 	ap.Meters = append(ms, ap.Encoder.Meter)
+	ap.work = &gipsySpeed.Work{}
+	for _, m := range ap.Meters {
+		m.Work = ap.work
+	}
 	return ap.Meters
 }
 
-// attachLead (0.1.72.46): with the encoder writing stdout itself, its writes go through a lead (gipsySpeed.Lead), its runs
-// from LeadLow seconds to LeadRun more than the pipeline holds (up to LeadMax), timed by ap.runs (entryStage); nil
-// without one. Not on Windows: there LMS runs
-// every pipeline through its socketwrapper, which gives each process 2 s once the first in the pipeline has ended, then
-// ends it (socketwrapper.cpp, tidy: waittimeout 2000, TerminateProcess), and the reader takes a lead at the player's
-// pace, so a track's last seconds would be cut. There the fill alone, as before.
+// attachLead (0.1.72.46): with the encoder writing stdout itself, its writes go through a lead (gipsySpeed.Lead),
+// refilled from LeadLow seconds to LeadLow + LeadRefill, so the engine works in refills, flat out, not a block at a time
+// as the reader draws it; nil without one. Not on Windows: there LMS runs every pipeline through its socketwrapper, which
+// gives each process 2 s once the first in the pipeline has ended, then ends it (socketwrapper.cpp, tidy: waittimeout
+// 2000, TerminateProcess), and the reader takes a lead at the player's pace, so a track's last seconds would be cut.
 func (ap *AudioProcessor) attachLead() *gipsySpeed.Lead {
 	if runtime.GOOS == "windows" || !ap.Encoder.WritesStdout() {
 		return nil
@@ -1083,39 +1081,9 @@ func (ap *AudioProcessor) attachLead() *gipsySpeed.Lead {
 	if bps <= 0 {
 		return nil
 	}
-	lead := gipsySpeed.NewLead(os.Stdout, bps, gipsySpeed.LeadLow, gipsySpeed.LeadRun, gipsySpeed.LeadMax, ap.runs)
+	lead := gipsySpeed.NewLead(os.Stdout, bps, gipsySpeed.LeadLow, gipsySpeed.LeadRefill)
 	ap.Encoder.Out = lead
 	return lead
-}
-
-// entryStage (0.1.72.46): the decoder's blocks passed on, each told to the runs (gipsySpeed.Runs.In) with the time the
-// pipeline took it in, once the next has gone in: the input's last block, often short, never counts (the time to take
-// it in is a whole block's). Its end told too (Runs.End).
-func (ap *AudioProcessor) entryStage(in chan [][]float64, wg *sync.WaitGroup) chan [][]float64 {
-	out := make(chan [][]float64)
-	rate := float64(ap.Decoder.SampleRate)
-	wg.Add(1)
-	go func() {
-		defer func() {
-			ap.runs.End()
-			close(out)
-			wg.Done()
-		}()
-		var secs float64
-		var at time.Time
-		for blk := range in {
-			out <- blk
-			now := time.Now()
-			if secs > 0 {
-				ap.runs.In(secs, at)
-			}
-			secs, at = 0, now
-			if len(blk) > 0 && rate > 0 {
-				secs = float64(len(blk[0])) / rate
-			}
-		}
-	}()
-	return out
 }
 
 // stageTime: one stage's own time, in ms of work a second of audio (its share of one core, times ten).
@@ -1146,47 +1114,49 @@ func (ap *AudioProcessor) StageTimes() string {
 }
 
 // speedFigures: one report's figures (reportSpeedTo): the busiest stage; the speed's audio (seconds) and time, audio
-// over busy being how many times faster than real time the engine runs flat out; whether the fill is over; the runs
-// measured while it plays.
+// over busy being how many times faster than real time the engine runs.
 type speedFigures struct {
 	Stage       string
 	Audio, Busy float64
-	Over        bool
-	Runs        int
 }
 
+// speedKeep: the seconds of audio the report's speed is taken over, the latest.
+const speedKeep = 10.0
+
 // reportSpeed: from its start and every second while the engine runs, its own speed for the SqueezeDSP page
-// (Status.pm): its pid; its speed, the runs' of the last RunsKeep (0.1.72.46: gipsySpeed.Runs, the engine refilling its
-// lead flat out while it plays) once there are any, else its fill's (gipsySpeed.Fill: the audio it wrote flat out at the
-// stream's start and the time that took, its waits for the player left out); whether the fill is over; the runs
-// measured; and its busiest stage by its own work (gipsySpeed.Slowest of the meters), the one to speed up. Neither the
-// processes' CPU (the engine spreads its stages over cores), nor its output's timing once the player paces it (the
-// stages before the output work while it waits), nor any stage's own time (the stages wait on each other) says how
-// fast it can run (ledger THE PAGE'S SPEED WAS PER CPU-SECOND). Written whole, then renamed.
+// (Status.pm): its pid; its speed, the last speedKeep seconds of audio the encoder took over the time the stages worked
+// on it (gipsySpeed.Work: no wait for a stream or for the player in it); and its busiest stage by its own work
+// (gipsySpeed.Slowest of the meters), the one to speed up. Neither the processes' CPU (the engine spreads its stages over
+// cores), nor its input's or output's timing (LMS and the player pace them), nor any stage's own time (the stages work
+// at once) says how fast it can run (ledger THE PAGE'S SPEED WAS PER CPU-SECOND, THE SPEED COUNTS THE WAIT FOR THE
+// STREAM). Written whole, then renamed.
 func (ap *AudioProcessor) reportSpeed(meters []*gipsySpeed.Meter) (stop func()) {
-	fill, runs := ap.Encoder.Fill, ap.runs
+	past := [][2]float64{{}} // audio and time worked at each report, the first the last speedKeep of audio began from
 	return reportSpeedTo(filepath.Join(ap.AppSettings.TempDataFolder, "speed_"+ap.Args.CleanClientID+".json"),
 		func() (speedFigures, bool) {
 			var f speedFigures
 			f.Stage, _, _, _ = gipsySpeed.Slowest(meters...)
-			f.Audio, f.Busy, f.Over = fill.Figures()
-			ra, rs, n := runs.Figures()
-			if rs > 0 {
-				f.Audio, f.Busy = ra, rs
+			if audio, _ := meters[len(meters)-1].Figures(); audio > past[len(past)-1][0] {
+				past = append(past, [2]float64{audio, ap.work.Seconds()})
 			}
-			f.Runs = n
+			now := past[len(past)-1]
+			for len(past) > 2 && now[0]-past[1][0] >= speedKeep {
+				past = past[1:]
+			}
+			f.Audio, f.Busy = now[0]-past[0][0], now[1]-past[0][1]
 			return f, f.Audio > 0 || f.Stage != ""
 		}, func() []stageTime { return stageTimes(meters) }, time.Second)
 }
 
-// RunsSpeed (0.1.72.46): the end line's speed while the engine played, "8.3x real time, 21 runs" (the runs of the last
-// RunsKeep, as the report's); "" with none.
-func (ap *AudioProcessor) RunsSpeed() string {
-	audio, secs, n := ap.runs.Figures()
-	if secs <= 0 {
+// Speed: the end line's speed, the whole stream's audio over the time the engine worked on it, "8.3x real time"; "" with
+// none.
+func (ap *AudioProcessor) Speed() string {
+	audio, _ := ap.Encoder.Meter.Figures()
+	secs := ap.work.Seconds()
+	if audio <= 0 || secs <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("%.1fx real time, %d runs", audio/secs, n)
+	return fmt.Sprintf("%.1fx real time", audio/secs)
 }
 
 // reportSpeedTo: the pid to path at once, then every period and once more at stop, with speed's figures once there
@@ -1196,7 +1166,7 @@ func reportSpeedTo(path string, speed func() (speedFigures, bool), stages func()
 	write := func() {
 		figures := map[string]any{"pid": os.Getpid()}
 		if f, ok := speed(); ok {
-			figures["stage"], figures["audio"], figures["busy"], figures["over"], figures["runs"] = f.Stage, f.Audio, f.Busy, f.Over, f.Runs
+			figures["stage"], figures["audio"], figures["busy"] = f.Stage, f.Audio, f.Busy
 		}
 		if stages != nil {
 			figures["stages"] = stages()
@@ -1462,7 +1432,7 @@ func (ap *AudioProcessor) Terminate() {
 	if st := ap.StageTimes(); st != "" {
 		ap.Logger.Info("stage time per second of audio: " + st)
 	}
-	if rs := ap.RunsSpeed(); rs != "" {
+	if rs := ap.Speed(); rs != "" {
 		ap.Logger.Info("speed while playing: " + rs)
 	}
 	// Close the output file after all processing is done

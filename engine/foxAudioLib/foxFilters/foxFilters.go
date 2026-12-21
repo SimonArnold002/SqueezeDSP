@@ -636,7 +636,11 @@ func GetChannelsGain(myConfig *PlayerConfig, numChannels int, myLogger *foxLog.L
 	}
 
 	// Apply balance SAFELY (only attenuate, never boost) and only to first two channels
-	if myConfig.Balance > 0 {
+	// (SqueezeDSP fork) and only with two: a mono track has no right channel (Balance left of centre was an index
+	// panic, the engine stopped) and no left/right to balance (right of centre turned the whole track down)
+	if numChannels < 2 {
+		// no balance
+	} else if myConfig.Balance > 0 {
 		// Positive balance = favor right → attenuate left
 		gains[0] *= dBFSToLinear(-myConfig.Balance) // Attenuate left
 	} else if myConfig.Balance < 0 {

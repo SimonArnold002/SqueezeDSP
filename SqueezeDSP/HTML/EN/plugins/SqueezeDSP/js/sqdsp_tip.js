@@ -1,16 +1,13 @@
-// SqueezeDSP fork (0.1.72.77): ONE HELP BOX, BOTH PAGES (the classic page and the SqueezeDSP page load this copy).
-// Simon 2026-12-10: "go through all tool tips on both views to ensure they render the same are always on top"; on touch
-// "None on touch" (Material's own app shows no hover help on a touch screen). Help shows a moment after a MOUSE rests on
-// an element that has some, under it (above it near the window's foot), kept inside the window, over everything; gone
-// when the pointer leaves, a button is pressed, the page scrolls or the window loses focus. A finger never shows it: the
-// mouse events a tap makes are ignored, and nothing shows where the screen has no hover.
+// Hover help: shows a moment after a mouse rests on an element that has some, under it (above it near the window's
+// foot), inside the window, over everything. Gone when the pointer leaves, a button is pressed, the page scrolls or the
+// window loses focus. Never on touch: a tap's mouse events are ignored, and nothing shows where the screen has no
+// hover.
 //
-// SqdspTip.set(el, text, delay): el's help (a string, or a function read when shown: the chosen player's address); empty
-// takes it away; delay in ms (default 200; the player's address 600, a long hover). The classic page's skin help (a
-// .tooltiptext inside the element) is read from there. SqdspTip.start() once; refresh() after a redraw; hide().
+// SqdspTip.set(el, text, delay): el's help, a string or a function read when shown; empty removes it; delay in ms
+// (default 200). SqdspTip.start() once; refresh() after a redraw.
 var SqdspTip = (function () {
     var T = { box: null, el: null, quiet: null, x: -1, y: -1, timer: null, touchAt: 0, started: false };
-    // its own look on both pages, over any skin's (Material's classic skin sets every div's font size: !important)
+    // its own look, held with !important over any other style on the page
     var CSS = '.sqdsp-tipbox{position:fixed!important;z-index:2147483000!important;display:none;left:0;top:0;'
         + 'max-width:min(340px,calc(100vw - 16px))!important;width:auto!important;height:auto!important;margin:0!important;'
         + 'box-sizing:border-box!important;padding:6px 10px!important;border:0!important;border-radius:4px!important;'
@@ -18,9 +15,7 @@ var SqdspTip = (function () {
         + 'font:400 13px/1.4 Roboto,"Segoe UI",Helvetica,Arial,sans-serif!important;letter-spacing:normal!important;'
         + 'text-align:left!important;text-transform:none!important;text-shadow:none!important;'
         + 'white-space:pre-line!important;overflow-wrap:anywhere;pointer-events:none!important;box-shadow:0 2px 6px rgba(0,0,0,0.35)!important}'
-        + '.sqdsp-tipbox.on{display:block}'
-        // the classic skin's own hover boxes: their text is this box's now
-        + '.tooltiptext{display:none!important}';
+        + '.sqdsp-tipbox.on{display:block}';
     function hoverable() {
         return !(window.matchMedia && window.matchMedia('(hover: none)').matches);
     }
@@ -28,26 +23,15 @@ var SqdspTip = (function () {
         if (!el) return '';
         if (typeof el.sqdspTip === 'function') { try { return String(el.sqdspTip() || ''); } catch (e) { return ''; } }
         if (el.dataset && el.dataset.tip) return el.dataset.tip;
-        var span = el.querySelector && el.querySelector(':scope > .tooltiptext');
-        if (span) {
-            // a line per <br> or block; a clipping dot's label and value on one line
-            return span.innerHTML.replace(/<\/div>\s*<div class="tooltip-value">/gi, ' ')
-                .replace(/<br\s*\/?>|<\/(div|p|tr|li)>/gi, '\n').replace(/<[^>]*>/g, '')
-                .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-                .split('\n').map(function (l) { return l.trim(); }).filter(Boolean).join('\n');
-        }
         return '';
     }
-    // an element holding the classic skin's help (a .tooltiptext child: a label, a choice button, a clipping dot) has help
-    var SEL = '[data-tip], .sqdsp-hastip, .tooltip';
-    try { document.querySelector(':has(> .tooltiptext)'); SEL += ', :has(> .tooltiptext)'; } catch (e) {}
+    // elements with help: set by set()
+    var SEL = '[data-tip], .sqdsp-hastip';
     function target(node, x, y) {
         if (!node || node.nodeType !== 1) return null;
-        // over an open list (the skin's dropdowns), nothing
-        if (node.closest('.custom-select-container.is-open, .custom-select-panel')) return null;
         var el = node.closest(SEL);
         if (el) return el;
-        // a greyed button takes no pointer: its help is found among the children under the pointer, by position
+        // a greyed button takes no pointer, so its help is found among the children under the pointer
         var kids = node.querySelectorAll(SEL);
         for (var i = 0; i < kids.length; i++) {
             var r = kids[i].getBoundingClientRect();
@@ -86,7 +70,7 @@ var SqdspTip = (function () {
         T.timer = setTimeout(function () { if (T.el === el && el.isConnected) show(el); }, delay);
     }
     function fromMouse(e) {
-        // a finger's tap makes mouse events too: none of those, and none where the screen has no hover
+        // a tap makes mouse events too: ignore those, and anything where the screen has no hover
         if (e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return false;
         if (Date.now() - T.touchAt < 1500) return false;
         return hoverable();
@@ -104,14 +88,14 @@ var SqdspTip = (function () {
         document.addEventListener('touchstart', function () { T.touchAt = Date.now(); hide(); }, { capture: true, passive: true });
         document.addEventListener('mouseover', function (e) { if (fromMouse(e)) at(e.target, e.clientX, e.clientY); });
         document.addEventListener('mousemove', function (e) { if (fromMouse(e)) at(e.target, e.clientX, e.clientY); });
-        // out of the window: nothing under the pointer any more
+        // pointer left the window
         document.addEventListener('mouseout', function (e) { if (!e.relatedTarget) { T.x = -1; T.quiet = null; hide(); } });
-        // a press puts it away, and it stays away until the pointer leaves that element
+        // a press hides it until the pointer leaves that element
         document.addEventListener('mousedown', function (e) { T.quiet = target(e.target, e.clientX, e.clientY); hide(); }, true);
         window.addEventListener('scroll', hide, true);
         window.addEventListener('blur', hide);
     }
-    // a redraw may have replaced what the pointer rests on, or changed its help: look again where it is
+    // after a redraw: the element under the pointer, or its help, may have changed, so look again
     function refresh() {
         if (!T.box || T.x < 0) return;
         var on = T.box.classList.contains('on');
@@ -136,5 +120,5 @@ var SqdspTip = (function () {
         }
         if (delay) el.dataset.tipDelay = String(delay); else delete el.dataset.tipDelay;
     }
-    return { set: set, start: start, refresh: refresh, hide: hide, text: textOf };
+    return { set: set, start: start, refresh: refresh };
 })();

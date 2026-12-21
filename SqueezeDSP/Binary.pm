@@ -1,8 +1,8 @@
 package Plugins::SqueezeDSP::Binary;
 use strict;
-# (SqueezeDSP fork, 0.1.72.46) the engine's path as setup_binary finds it (Page.pm's /squeezedsp/bench runs it)
+# the engine's path, as setup_binary finds it (Page.pm's /squeezedsp/bench runs it)
 our $ENGINE;
-# (0.1.72.57) the engine's own config, Bin/SqueezeDSP_config.json, where it reads "debug" at each run
+# the engine's own config, Bin/SqueezeDSP_config.json, where it reads "debug" at each run
 our $APPCONFIG;
 use File::Copy;
 use File::Spec::Functions qw(:ALL);
@@ -76,9 +76,8 @@ sub setup_binary {
     }
     my $appConfig = catdir(Slim::Utils::PluginManager->allPlugins->{$Plugins::SqueezeDSP::Plugin::thisapp}->{'basedir'}, 'Bin', "/", 'SqueezeDSP_config.json');
     $APPCONFIG = $appConfig;
-    # the engine's debug log (Simon 2026-11-20: a switch on the pages, not a hand edit of this file): the plugin's pref
-    # debug, written here at each start, so a plugin update (a new Bin folder, this file with it) keeps it; the first
-    # start with the pref takes what the file holds, so a debug set by hand stays on
+    # the engine's debug log, from the plugin's debug pref, written here at each start so a plugin update (a new Bin
+    # folder) keeps it. The first start with the pref takes what the file holds, so a debug set by hand stays on
     my $was = Plugins::SqueezeDSP::Utils::LoadJSONFile($appConfig);
     my $fileDebug = ( ref $was eq 'HASH' && ref $was->{settings} eq 'HASH' && lc( $was->{settings}{debug} // '' ) eq 'true' ) ? 1 : 0;
     preferences('plugin.squeezedsp')->init({ debug => $fileDebug });
@@ -121,8 +120,8 @@ sub housekeeping {
     unlink grep { !/\current.json/ } glob catdir($Plugins::SqueezeDSP::Plugin::pluginTempDataDir, "/", '*.json');
 }
 
-# the engine's debug log, as the plugin's pref holds it (1 on), and its switch: the pref and the engine's config both,
-# so the next stream the engine starts (any player) logs at that level
+# The engine's debug log switch: sets the plugin's pref and the engine's config, so the next stream the engine starts
+# (any player) logs at that level. With no argument, whether it's on.
 sub debugOn {
     return preferences('plugin.squeezedsp')->get('debug') ? 1 : 0;
 }

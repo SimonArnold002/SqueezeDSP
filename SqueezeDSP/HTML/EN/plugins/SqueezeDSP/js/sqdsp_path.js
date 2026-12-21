@@ -1,10 +1,7 @@
 /*---------------------------------------------------
-THE SIGNAL PATH, ONE COPY FOR BOTH PAGES (0.1.72.77; Simon 2026-12-10: "add a new menu item on the DSP row for Signal ...
-The classic view can get this ... We should do the same on Web, Signal just has all the signal path to show DSP being
-applied"): what the player's stream goes through, as squeezedsp.status reports it, in words. The SqueezeDSP page
-(live/sqdsp_live.js renderStatus) and the classic page (sqdsp_core.js LocalShowSpeed) both draw SqdspPath.view's answer;
-the names here are the pages' only copies (the SqueezeDSP page takes them from here). L: the page's strings (Page.pm
-%LABELS), an English default for each one missing.
+The Signal tab: what the player's stream goes through, from squeezedsp.status, in words (drawn by
+live/sqdsp_live.js renderStatus). One row per stage, only the ones in use; the DSP row lists the parts that are on;
+Stages is on the Debug tab. L: the page's strings (Page.pm %LABELS), with an English default for any missing.
 -----------------------------------------------------*/
 var SqdspPath = (function () {
     'use strict';
@@ -18,14 +15,17 @@ var SqdspPath = (function () {
         return (Math.round(hz / 100) / 10) + ' kHz';
     }
     function speedText(n) { n = num(n, 0); return n >= 100 ? String(Math.round(n)) : n.toFixed(1); }
+    // a gain in words, empty at 0 dB: '-6.0 dB', '+1.5 dB', ''
+    function gainText(v) { v = num(v, 0); return Math.abs(v) < 0.05 ? '' : (v > 0 ? '+' : '') + v.toFixed(1) + ' dB'; }
+    // a stream in words, for Source and Output alike: format, rate (DSD by name), then depth, bitrate or quality:
+    // 'FLAC · 96 kHz · 24-bit', 'DSF · DSD64 · 1-bit', 'Opus · 48 kHz · 256 kbps'
+    function streamText(format, hz, depth) {
+        return [format, hz ? DSD_RATE_NAMES[hz] || rate(hz) : '', depth].filter(Boolean).join(' · ');
+    }
 
     var DSD_RATE_NAMES = { 2822400: 'DSD64', 5644800: 'DSD128', 11289600: 'DSD256', 22579200: 'DSD512' };
-    // the engine's filters (Upsample.pm @FILTERS, the engine's --upfilter), one for a source at 48 kHz and under and one
-    // for hi-res; the converter to DSD's own (0.1.72.33) and PCM's own (0.1.72.37; Simon 2026-11-04: "Separate for PCM"),
-    // with the defaults Simon asked for ("defaults set to what we consider best": ledger STAGE 1 STUDY). Since 0.1.72.44
-    // the filter family, one dropdown each (Simon 2026-11-06: "choose the filters from a drop down ... the name, lenght and
-    // phase"), in the engine's order: [value, family, length, phase]; Kaiser's values as before. Each length's phases
-    // linear to minimum, the linear-leaning intermediates (80% and 70% linear, 2026-11-15) between
+    // the engine's filters (Upsample.pm @FILTERS) in the engine's order: [value, family, length, phase]. Each length's
+    // phases run linear to minimum, with the linear-leaning intermediates (80% and 70%) between
     var FILTERS = (function () {
         var out = [];
         [['', 'kaiser', ['short', 'long', 'xlong']], ['gauss-', 'gauss', ['short', 'medium', 'long']],
@@ -49,7 +49,7 @@ var SqdspPath = (function () {
         return { kaiser: L.filterKaiser || 'Kaiser', gauss: L.filterGauss || 'Gaussian', halfband: L.filterHalfBand || 'Half-band',
                  slow: L.filterSlow || 'Slow roll-off', nonring: L.filterNonRinging || 'Non-ringing' }[f] || f;
     }
-    // a filter as the pages name it: "Kaiser · Short · Linear", "Non-ringing"
+    // a filter as the page names it: "Kaiser · Short · Linear", "Non-ringing"
     function filterName(v, L) {
         for (var i = 0; i < FILTERS.length; i++) {
             var f = FILTERS[i];
@@ -65,63 +65,56 @@ var SqdspPath = (function () {
                  nonring: L.filterNonRinging || 'Non-ringing' }[i] || i;
     }
 
-    // the signal path's rows, in order: [key, the page's label]
+    // the Signal tab's rows, in order: [key, label] (Stages is the Debug tab's row)
     function rowNames(L) {
         return [['source', L.source || 'Source'], ['up', L.tabSrc || 'SRC'], ['dsp', L.dsp || 'DSP'],
-                ['out', L.output || 'Output'], ['stages', L.stages || 'Stages']];
+                ['out', L.output || 'Output']];
     }
 
-    // squeezedsp.status's answer (null: none yet) in words: { state, title, artist, note, speed, speedNone,
-    // rows: { source, up, dsp, out, stages } }, a row '' where it has nothing to say (the page hides it)
-    function view(STATUS, L) {
+    // squeezedsp.status's answer (null: none yet) in words: { state, title, artist, speed, speedNone,
+    // rows: { source, up, dsp, out, stages } }, a row '' where it has nothing to say (the page hides it).
+    // parts(track, dsp): the DSP row's lines, the parts that are on, in the engine's order
+    function view(STATUS, L, parts) {
         L = L || {};
         var st = STATUS || {}, now = st.now || {}, p = st.pipeline || {};
-        var mode = now.mode || 'stop';
-        var out = { state: mode === 'play' ? '' : (mode === 'pause' ? (L.paused || 'Paused') : (L.stopped || 'Not playing')),
-                    title: now.title || '', artist: now.artist || '', note: '', speed: '-', speedNone: true, rows: {} };
+        var mode = now.mode || 'stop', playing = mode === 'play';
+        var out = { state: playing ? '' : mode === 'buffering' ? (L.buffering || 'Buffering')
+                                  : (mode === 'pause' ? (L.paused || 'Paused') : (L.stopped || 'Not playing')),
+                    title: now.title || '', artist: now.artist || '', speed: '-', speedNone: true, rows: {} };
         function row(name, text) { out.rows[name] = text || ''; }
-        // A pipeline runs while LMS streams its track: near a track's end it has finished (the whole
-        // track is with the player) and the server keeps its last figures (finished), and the next
-        // track's starts a few seconds before the change (next: that track, whose path is shown).
-        var ahead = !!(p.running && p.next);
-        if (STATUS && !p.running && !p.finished) {
-            // nothing said of a track fully sent or of the next one started (Simon 2026-11-05: "this is not something a
-            // user needs to see")
-            out.note = mode === 'play' ? (L.notInPath || '') : '';
-        }
+        // a pipeline runs while LMS streams its track, so near a track's end it has finished and the server keeps its
+        // last figures (finished). The rows stay the playing track's until the track changes
 
-        // figures: a running pipeline's, or a finished one's last (none when the page never saw it)
-        var figures = !!(STATUS && (p.running || p.finished) && p.stages);
-        // the engine's own speed (Status _engineSpeed), the one figure on every platform: how many times faster than real
-        // time it runs flat out, measured in the engine while it plays (0.1.72.46, its runs) or at its stream's start (its
-        // fill). Never a process's audio per CPU-second, which is no speed (ledger THE SPEED SHOWN IS ONE START'S FILL).
-        // The figure alone (Simon 2026-11-05: "remove all the text thats after the speed its not needed at all")
-        // (without its stages: a server with no /proc, the engine's report alone, Status _reportOnly)
+        // SRC, DSP and Output come from the playing track's command, whether its pipeline still runs or not; none for a
+        // track not streamed through us. Stages and the speed only from a running or finished pipeline
+        var live = !!(STATUS && (p.running || p.finished));
+        var figures = !!(STATUS && p.output);
+        // the engine's own speed: how many times faster than real time it works, its waits left out. Only while
+        // playing: none when paused, stopped or buffering
         var real = !!(STATUS && (p.running || p.finished)) && p.realtime !== undefined && p.realtime !== null;
-        if (real) {
+        if (playing && real) {
             out.speed = fmt(L.realtime || '%sx realtime', speedText(p.realtime));
             out.speedNone = false;
-        } else if (STATUS && p.running) {
+        } else if (playing && p.running) {
             out.speed = L.measuring || 'Measuring...';
         }
 
-        var track = ahead ? p.next : now, src = [];
-        if (track.type) { src.push(CODECS[track.type] || String(track.type).toUpperCase()); }
-        if (track.rate) { src.push(rate(track.rate)); }
-        if (track.bits) { src.push(track.bits + '-bit'); }
-        row('source', (mode !== 'stop' || p.running) ? src.join(' · ') : '');
+        var track = now;
+        row('source', (mode !== 'stop' || p.running) ? streamText(track.type ? CODECS[track.type] || String(track.type).toUpperCase() : '',
+                                                                  track.rate, track.bits ? track.bits + '-bit' : '') : '');
 
         if (figures) {
             var r = p.resampler;
             if (r && r.tool === 'engine') {
-                // the converter to DSD (0.1.72.33): the engine took the track up itself, by the filter for its rate
+                // the converter to DSD: the engine upsampled the track itself, with the filter for its rate
                 row('up', filterName(r.filter, L) + ' → ' + rate(r.target));
             } else if (r && r.tool === 'decoder') {
-                // our engine's own DSD decode (0.3.13): its low-pass and gain, as the engine takes them (Status _dsdSettings)
-                var dd = [L.dsdDecoder || 'Our decoder',
-                          r.cutoff ? fmt(L.dsdLowpass || '%s low-pass', rate(r.cutoff)) : (L.dsdNoLowpass || 'no low-pass')];
-                if (r.gain) { dd.push((r.gain > 0 ? '+' : '') + r.gain + ' dB'); }
-                // native (the native round): its integrator, and the DSD rate it stays at
+                // our engine's own DSD decode: its low-pass and gain
+                var dd = [L.dsdDecoder || 'Our decoder'];
+                if (r.cutoff) { dd.push(fmt(L.dsdLowpass || '%s low-pass', rate(r.cutoff))); }
+                var dg = gainText(r.gain);       // written as every gain on the tab, none at 0 dB
+                if (dg) { dd.push(dg); }
+                // native DSD: its integrator, and the DSD rate it stays at
                 if (r.native) { dd.splice(1, 0, L.dsdNative || 'Native', integratorName(r.integrator, L)); }
                 row('up', fmt(L.dsdUp || 'DSD: %s', dd.join(' · ') + ' → ' + (r.native && DSD_RATE_NAMES[r.target] || rate(r.target))));
             } else if (r) {
@@ -130,45 +123,43 @@ var SqdspPath = (function () {
                 if (r.passband) { u.push((Math.round(r.passband * 1000) / 10) + '%'); }
                 if (r.steep) { u.push(L.steep || 'steep'); }
                 var upText = u.join(' · ') + ' → ' + rate(r.target) + ' (' + (r.tool === 'sox' ? 'SoX' : 'soxr') + ')';
-                // DSD's own rule takes it to the target through soxr, Upsample on or off: said so, not read as Upsample
+                // DSD's own rule resamples through soxr, Upsample on or off: labelled as DSD, not as Upsample
                 row('up', r.dsd ? fmt(L.dsdUp || 'DSD: %s', upText) : upText);
-            } else if (p.bypassed) {
-                // Upsample on, the track already at its target: the stream start skipped the resampler
-                row('up', fmt(L.bypassed || 'Bypassed: the track is already at %s', rate((p.dsp || {}).rate)));
             } else {
-                row('up', L.off || 'Off');
+                // SRC off, or the track already at its target: no SRC row
+                row('up', '');
             }
-            var d = p.dsp || {};
-            // what the DSP works in: the engine decodes to 64-bit float and stays there on every route (its decoder,
-            // upsampler, filters and encoder); what it READS (d.bitsin: the source's bits, or soxr's 32-bit float) is
-            // not its precision, and the Source and SRC rows already name that
-            row('dsp', [(r && r.native && DSD_RATE_NAMES[d.rate]) || rate(d.rate), '64-bit ' + (L.float || 'float')].filter(Boolean).join(' · '));
+            // the DSP parts that are on, one per line (none: no DSP row)
+            row('dsp', (typeof parts === 'function' ? parts(track, p.dsp || {}) : []).join('\n'));
             var o = p.output || {};
             if (o.format === 'DSF') {
-                // native DSD out: the engine writes the DSF, at the DSD rate and with the modulator it took (Status _dsdOut)
+                // native DSD out: the engine writes the DSF, at the DSD rate and with the modulator it took
                 var mods = { standard: L.dsdOutStandard || 'Standard', clans: 'CLANS', adaptive: L.dsdOutAdaptive || 'Adaptive' };
-                row('out', ['DSF', DSD_RATE_NAMES[o.dsd] || rate(o.dsd), o.mod ? fmt(L.dsdOutModulator || '%s modulator', mods[o.mod] || o.mod) : '']
-                    .filter(Boolean).join(' · '));
+                // no level shown: PCM's -6 dB going in is DSD's 0 dB, so the two never added up for the reader
+                row('out', [streamText('DSF', o.dsd, '1-bit'), o.mod ? fmt(L.dsdOutModulator || '%s modulator', mods[o.mod] || o.mod) : '']
+                            .filter(Boolean).join(' · '));
             } else {
                 // a reduced stream's encoder states a bitrate or a quality, not a depth
                 var oq = o.kbps ? o.kbps + ' kbps' : (o.quality !== undefined && o.quality !== null ? 'q' + o.quality : (o.bits || 24) + '-bit');
-                row('out', o.format ? [o.format + ' ' + oq, rate(o.rate)].filter(Boolean).join(' · ') : '');
+                row('out', o.format ? streamText(o.format, o.rate, oq) : '');
             }
-            // each stage's cost: its share of the server's whole CPU, every core, at real time (Simon 2026-11-05: "it needs
-            // to be overall cpu performance"); none without the audio or a count of the cores (no /proc: macOS, Windows).
-            // Never an 'x' per CPU-second, which would read as a second, slower speed
+        } else {
+            ['up', 'dsp', 'out'].forEach(function (n) { row(n, ''); });
+        }
+        if (live && p.stages) {
+            // each stage's cost as a share of the server's whole CPU (every core) at real time; none without the audio
+            // or the core count (no /proc: macOS, Windows). Never shown as an 'x', which would read as a second speed
             var cores = num(p.cores, 0), share = num(p.audio, 0) > 0 && cores > 0;
             var stages = share ? (p.stages || []).map(function (s) {
                 return (ROLE_NAMES[s.role] || s.role) + ' ' + (100 * num(s.cpu, 0) / num(p.audio, 1) / cores).toFixed(1) + '%';
             }).join(' · ') : '';
             row('stages', stages ? stages + ' ' + (L.totalCpu || 'of total CPU at real time') : '');
         } else {
-            ['up', 'dsp', 'out', 'stages'].forEach(function (n) { row(n, ''); });
+            row('stages', '');
         }
         return out;
     }
 
-    return { fmt: fmt, num: num, rate: rate, speedText: speedText, DSD_RATE_NAMES: DSD_RATE_NAMES, FILTERS: FILTERS,
-             FILTER_PHASE_NAMES: FILTER_PHASE_NAMES, PHASE_NAMES: PHASE_NAMES, ROLE_NAMES: ROLE_NAMES, CODECS: CODECS,
+    return { fmt: fmt, num: num, rate: rate, gainText: gainText, DSD_RATE_NAMES: DSD_RATE_NAMES, FILTERS: FILTERS,
              familyName: familyName, filterName: filterName, integratorName: integratorName, rowNames: rowNames, view: view };
 })();

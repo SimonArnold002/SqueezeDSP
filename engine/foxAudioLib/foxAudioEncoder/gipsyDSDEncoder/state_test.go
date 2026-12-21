@@ -183,11 +183,11 @@ func TestCloseHeldEndsOnAGroupNotZero(t *testing.T) {
 		zero  []int // bytes zero in both channels
 		emits int
 	}{
-		{10, nil, 8},         // 10 bytes: 2 carried
-		{12, nil, 12},        // whole groups: none carried
-		{12, []int{11}, 8},   // the last byte zero in both: back a group
+		{10, nil, 8},          // 10 bytes: 2 carried
+		{12, nil, 12},         // whole groups: none carried
+		{12, []int{11}, 8},    // the last byte zero in both: back a group
 		{12, []int{7, 11}, 4}, // and the one before: back two
-		{3, nil, 0},          // under a group: all carried
+		{3, nil, 0},           // under a group: all carried
 	} {
 		e := &Encoder{DSDRate: DSD64, InRate: 352800, NumChannels: 2, Frames: 1000, Bounded: true, Source: "pcm"}
 		if err := e.Open(); err != nil {

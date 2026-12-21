@@ -1,38 +1,24 @@
 package Plugins::SqueezeDSP::WavLength;
-# A stream's header states its length (ledger THE WAV LENGTH IS STATED, and the exact-length round,
-# docs/exact-length-plan.md).
-#
-# Every WAV and DSF rule of ours ends with the engine writing the stream (a D rule too since the round's step 3c: the
-# engine takes a track down to the player's max itself; until then sox did, after it, and a Perl filter after sox
-# rewrote its header). At stream start the wrap of tokenizeConvertCommand2 (Upsample.pm) hands every command here:
-# - where the frames the engine's input carries can be known (a local FLAC, MP3, APE, ALAC; a remote FLAC from its
-#   start: inSamples, remoteFlacHeader below), the engine is told them (--insamples) and its header states the stream's
-#   true length;
-# - otherwise LMS's length for the track less the seek point (a seek through the rule; after a byte seek the whole
-#   length: seconds below), PLUS A SECOND (--wavlength). Squeezelite stops at a stated size or at the end of the
-#   stream, whichever comes first (pcm.c:207), so a size a little long ends where the stream does, while a short one
-#   would cut the track - and LMS's durations are rounded. With no length known (a radio stream) a WAV says
-#   "unknown", as before; a DSF a day (it has no "unknown").
-# Our rules are known from LMS's own transcoder: wav or dsf is the stream format it chose, and the rule runs our engine
-# (its [SqueezeDSP] tag, by which Configuration.pm and Status.pm know our rules too). Not ours, or any error: the
-# command exactly as LMS built it.
+# Makes our stream's header state its length. Every WAV and DSF rule of ours ends with the engine writing the stream,
+# and each command is handed here at stream start (Upsample.pm's wrap):
+# - where the engine's input frames can be known (inSamples), the engine is told them and its header states the
+#   stream's true length;
+# - otherwise it is told LMS's length less the seek point, plus a second. Squeezelite stops at the stated size or the
+#   stream's end, whichever comes first, so a little long is safe while short would cut the track, and LMS's lengths
+#   are rounded;
+# - with no length known (radio), a WAV says "unknown" and a DSF says a day (it has no "unknown").
+# Not ours, or any error: the command exactly as LMS built it.
 use strict;
 
 use constant MARGIN => 1;
-# A DSF states its length before its data and has no "unknown" (gipsyDSDEncoder refuses to write one), so a stream LMS
-# knows no length for (a radio station) is stated as a day: an upper bound like the rest, which the stream never
-# reaches; the engine ends the stream with its input (gipsyDSDEncoder Bounded).
+# A DSF can't say "unknown", so a stream with no known length (radio) states a day: more than it will ever reach. The
+# engine ends the stream with its input.
 use constant DSF_UNKNOWN => 86400;
 
-# The seconds to state: the track's length less where this stream starts, plus MARGIN; 0 when LMS
-# does not know the length. The song being opened is already the player's streaming song when LMS
-# builds its command (StreamingController.pm:1218 puts it on the queue before Song::open). Where this
-# stream starts is $transcoder->{start}, which Song::open sets only for a seek through the rule (T,
-# canSeek 2: Song.pm:401-432). A byte seek (canSeek 1: a remote FLAC such as Qobuz, a local file fed on
-# stdin; a seek, a resume, a DSP change's re-open) has none, so the whole length is stated: too long,
-# which ends where the stream does. Not the seek's time instead: a byte seek lands where its bytes
-# fall, not exactly at that time, and a length too short would cut the track (ledger A BYTE SEEK
-# STATES THE WHOLE LENGTH).
+# The seconds to state: the track's length less where this stream starts, plus MARGIN; 0 if LMS doesn't know the
+# length. Only a seek through the rule gives a start time. A byte seek (a remote FLAC such as Qobuz, a resume, a DSP
+# change's restart) states the whole length: a byte seek doesn't land exactly at its time, and too long is safe where
+# too short would cut the track.
 sub seconds {
     my $t      = shift || {};
     my $client = Slim::Player::Client::getClient( $t->{clientid} ) or return 0;
@@ -44,9 +30,7 @@ sub seconds {
     return $dur - $from + MARGIN;
 }
 
-# One of our WAV rules: LMS chose wav as the stream format (getConvertCommand2 takes it from the
-# rule's key), and the rule as LMS keeps it, before tokenising, runs our engine. Or one of our DSF rules
-# (dsf, TemplateConfig template_DSF and template_DSFUP): apply sorts out which of those need a length.
+# Whether this is one of our WAV or DSF rules: that stream format, and a rule that runs our engine.
 sub ours {
     my $t = shift;
     return 0 unless ref $t eq 'HASH' && ( $t->{streamformat} // '' ) =~ /^(?:wav|dsf)$/;
@@ -54,34 +38,26 @@ sub ours {
     return index( $t->{command} // '', $tag ) >= 0 ? 1 : 0;
 }
 
-# ---- THE EXACT LENGTH ROUND, step 3 (docs/exact-length-plan.md): the frames the engine's input will carry -------------
-# Where it can be known at the stream's start, from LMS's view of the track and the file itself, the engine is told it
-# (--insamples=N), or told that its input's WAV header states it (--insamples=header), and its own header then states
-# the stream's true length (engine length.go). Elsewhere nothing is added: the header as before.
-# - FLAC, a local file: STREAMINFO's total, less where flac starts and stops for $START$ / $END$ (--skip=%t,
-#   --until=%v: LMS's m:ss.ff; flac takes int(seconds x rate), 960 of 960 exact at eight rates, t/length/flac_skip.py).
-#   Raw, as the rule has it: LMS's flac 1.3.4 writes NO WAV at all for over 4 GB of PCM (measured 2026-11-15).
-# - MP3, a local file from its start: the LAME tag's frames x 1152 (576 below 32 kHz) less delay + 529 and padding -
-#   529, as lame's decoder trims (get_audio.c:400-403; equal to its output on two of the rig's files,
-#   t/length/mp3_decoders.py). No LAME tag, or a byte seek: not known.
-# - APE (mac) and ALAC (faad on an MP4 from its start): the decoder's WAV header states it (measured); faad on AAC, or
-#   from a start or to an end, does not (t/length/decoder_counts.py).
-# - WAV, AIFF, DSF, DFF the engine reads itself: it knows; nothing added.
-# - FLAC, a remote stream from its start (Qobuz; step 3b): its count is in its STREAMINFO, which only flac sees, so flac
-#   writes a WAV header (its form without --force-raw-format) and the engine reads the format and the count from it
-#   (--insamples=header); the same audio as the raw form, byte for byte (bench 2026-11-15). Only while LMS's length x
-#   rate x channels x depth stays well under 4 GB: past it LMS's flac 1.3.4 writes nothing at all. A resume or seek
-#   reaches flac as frames with no STREAMINFO (ledger A RESUMED FLAC STREAM HAS NO STREAMINFO): raw, as before.
-# A byte seek (seekdata with no start through the rule) and every other remote stream: not known.
+# ---- The frames the engine's input will carry, where they can be known at the stream's start ----------------------
+# The engine is told them (--insamples=N), or told to read them from its input's WAV header (--insamples=header), and
+# its own header then states the true length. Elsewhere nothing is added.
+# - FLAC, local: STREAMINFO's total, less where flac starts and stops for a seek. Kept raw: LMS's flac writes no WAV at
+#   all past 4 GB.
+# - MP3, local, from its start: the LAME tag's frames, less the decoder's delay and padding, as lame trims them.
+# - APE and ALAC: the decoder's own WAV header states it. AAC, or a start or end point, does not.
+# - WAV, AIFF, DSF, DFF: the engine reads the file itself and knows.
+# - FLAC, remote, from its start (Qobuz): only flac sees STREAMINFO, so flac writes a WAV header and the engine reads
+#   the count from it. Only well under 4 GB, and not for a resume or seek, which reach flac without STREAMINFO.
+# Every other remote stream, and a byte seek: not known.
 
-# a WAV's largest data size, less room for LMS's length being whole seconds (a Qobuz track's) and its view of the rate
+# a WAV's largest data size, less room for LMS's length being in whole seconds
 use constant WAV_ROOM => 4294967295 - 64 * 1024 * 1024;
 
-# the remote FLAC rule's raw form, as LMS tokenises it: flac's raw flags, and the engine's description of the PCM
+# the remote FLAC rule's raw form, as LMS tokenises it: flac's raw flags, and how the engine reads that PCM
 my $FLAC_RAW   = ' --force-raw-format --endian=little --sign=signed';
 my $ENGINE_RAW = qr/ --formatin=PCM --be=false --bitsin=\d+ --samplerate=\d+ --channels=\d+/;
 
-# a remote FLAC from its start in flac's WAV-header form, or nothing
+# A remote FLAC from its start, switched to flac's WAV-header form; or nothing.
 sub remoteFlacHeader {
     my ( $command, $t, $fullpath ) = @_;
     return unless _engineRule($t) && ( $t->{profile} // '' ) =~ /^flc-/ && ( $t->{streamMode} // '' ) eq 'I';
@@ -120,7 +96,7 @@ sub _path {
     return Slim::Utils::Misc::pathFromFileURL($u);
 }
 
-# an ID3v2 tag at the file's start (a FLAC may carry one too): the bytes to its end
+# The bytes of an ID3v2 tag at the file's start (a FLAC can carry one too).
 sub _id3 {
     my $fh = shift;
     seek( $fh, 0, 0 ) or return 0;
@@ -130,7 +106,7 @@ sub _id3 {
     return 10 + ( ( $b[0] << 21 ) | ( $b[1] << 14 ) | ( $b[2] << 7 ) | $b[3] ) + ( ( ord( substr( $h, 5, 1 ) ) & 0x10 ) ? 10 : 0 );
 }
 
-# a FLAC file's STREAMINFO: (rate, total frames), or nothing
+# A FLAC file's STREAMINFO: (rate, total frames), or nothing.
 sub flacInfo {
     my $path = shift;
     open( my $fh, '<:raw', $path ) or return;
@@ -144,14 +120,14 @@ sub flacInfo {
     return ( $rate, ( $hi & 0xF ) * 4294967296 + $lo );
 }
 
-# where LMS's flac starts or stops for a time LMS hands it as %t / %v
+# The frame where LMS's flac starts or stops for a %t / %v time.
 sub flacAt {
     my ( $secs, $rate ) = @_;
     my ( $m, $s ) = split /:/, Slim::Utils::DateTime::fracSecToMinSec($secs);
     return int( ( $m * 60 + $s ) * $rate );
 }
 
-# an MP3 file's LAME tag: the frames lame's decoder sends from the file's start, or nothing
+# An MP3 file's frames as lame's decoder sends them, from its LAME tag; or nothing.
 sub mp3Frames {
     my $path = shift;
     open( my $fh, '<:raw', $path ) or return;
@@ -182,7 +158,7 @@ sub mp3Frames {
     return $n > 0 ? $n : undef;
 }
 
-# the count for this stream: frames, 'header', or nothing
+# The count for this stream: frames, 'header', or nothing.
 sub inSamples {
     my ( $t, $filepath, $fullpath ) = @_;
     return unless _engineRule($t);
@@ -210,24 +186,19 @@ sub inSamples {
     return;
 }
 
-# ---- step 4, the exact-length contract (docs/exact-length-plan.md part B) ------------------------------------------------
-# A player with our "Exact track length" option on (Gapless::exactLength: one that needs a stream's true length before
-# its first byte). For it:
-# - a remote FLAC whose count flac cannot state (a resume or a seek reaches it as frames only; from its start past 4 GB,
-#   or with no length LMS knows: raw) has the engine read it from the stream URL (--flacseek=the byte LMS's request
-#   starts at, its Range: STREAMINFO's total less the first frame's number, engine flacseek.go). Only for it: the two
-#   reads wait at the stream's start, which a player that stops at the stream's end does not need;
-# - FLAC out states the true total in STREAMINFO: LMS's flac without --ignore-chunk-sizes copies the engine's WAV header
-#   (measured 2026-11-15, t/length/flac_encode.py), so only where that header is exact by construction: --insamples=N
-#   (the plugin's own count, from the file) or a DSD file the engine reads, the WAV under 4 GB, a second or more of it.
-#   Elsewhere the flag stays: an "unknown" header gives a bogus total (715,827,882 frames), a data size of 0 no stream.
+# ---- Exact length: for a player with our "Exact track length" option on (Gapless::exactLength) --------------------
+# - A remote FLAC flac can't count (a resume, a seek, past 4 GB, no known length): the engine reads the count from the
+#   stream URL itself (--flacseek). Only for these players, as it adds two reads at the stream's start.
+# - FLAC out states the true total: LMS's flac copies the engine's WAV header when --ignore-chunk-sizes is dropped, so
+#   it is dropped only where that header is exact (a count from the file, or a DSD file the engine reads), under 4 GB.
+#   Elsewhere the flag stays: an "unknown" header would give flac a bogus total.
 sub exact {
     my $t = shift;
     return 0 unless ref $t eq 'HASH';
     return Plugins::SqueezeDSP::Gapless::exactLength( Slim::Player::Client::getClient( $t->{clientid} ) );
 }
 
-# the remote FLAC rule in its raw form, for a player that needs the count: --flacseek, or nothing
+# The remote FLAC rule's raw form with --flacseek, for a player that needs the count; or nothing.
 sub flacSeek {
     my ( $command, $t, $fullpath ) = @_;
     return unless _engineRule($t) && ( $t->{profile} // '' ) =~ /^flc-/ && ( $t->{streamMode} // '' ) eq 'I';
@@ -236,13 +207,13 @@ sub flacSeek {
     return unless exact($t);
     my $song = _song($t) or return;
     my $sd = eval { $song->seekdata } || {};
-    # LMS's own Range start (Slim::Player::Protocols::HTTP::requestString): a resume's restartOffset, else the seek's
+    # the byte LMS's own request starts at: a resume's offset, else the seek's
     my $first = $sd->{restartOffset} || int( $sd->{sourceStreamOffset} || 0 );
     ( my $c = $command ) =~ s/(--bitsout=24)(?= |$)/$1 --flacseek=$first/ or return;
     return $c;
 }
 
-# FLAC out without --ignore-chunk-sizes where the engine's count is exact, for a player that needs it; or nothing
+# FLAC out without --ignore-chunk-sizes where the engine's count is exact, for a player that needs it; or nothing.
 my $FLAC_OUT = qr/(--formatout=WAV \|[^|]* -cs -0 --totally-silent) --ignore-chunk-sizes(?= -)/;
 sub flacTotal {
     my ( $command, $t, $n ) = @_;
@@ -262,7 +233,7 @@ sub flacTotal {
     return $c;
 }
 
-# --insamples into one of our commands, among the engine's own arguments (after --bitsout=24, which every rule gives it)
+# Adds --insamples to one of our commands, among the engine's own arguments.
 sub withCount {
     my ( $command, $n ) = @_;
     return $command unless defined $n;
@@ -270,9 +241,8 @@ sub withCount {
     return $c;
 }
 
-# State the length in one of our WAV or DSF commands; anything else as it came. The engine writes the WAV and ends
-# the rule (--formatout=WAV its last argument: TemplateConfig.pm template_WAV, the D rule included); it gets
-# --wavlength before LMS's own ' & |' suffix (added for a command LMS does not feed).
+# States the length in one of our WAV or DSF commands; anything else is returned as it came. --wavlength goes before
+# LMS's own ' & |' suffix.
 sub apply {
     my ( $command, $t, $filepath, $fullpath ) = @_;
     return $command unless defined $command;
@@ -280,7 +250,7 @@ sub apply {
     $command = withCount( $command, $n ) if defined $n;
     my $remote = eval { remoteFlacHeader( $command, $t, $fullpath ) };
     $command = $remote if defined $remote;
-    # step 4, a player that needs the true length first
+    # a player that needs the true length first
     my $seek = eval { flacSeek( $command, $t, $fullpath ) };
     $command = $seek if defined $seek;
     my $total = eval { flacTotal( $command, $t, $n ) };
@@ -289,8 +259,8 @@ sub apply {
     my $secs = eval { seconds($t) } || 0;
     my ( $body, $tail ) = $command =~ /^(.*?)(\s*&?\s*\|?\s*)$/s;
     if ( $t->{streamformat} eq 'dsf' ) {
-        # the engine writes the DSF and ends the rule; it states its length itself when it reads a DSF file
-        # (--formatin=DSD --input), and is told it when it reads a pipe (the converter to DSD: a PCM source, a DFF)
+        # the engine writes the DSF: it knows the length itself when it reads a DSF file, and is told it when it reads
+        # a pipe (the converter to DSD, a DFF)
         return $command unless $body =~ /--formatout=DSF --dsdrate=\S+ --dsdmax=\d+$/ && $body !~ /--formatin=DSD --input /;
         return sprintf( '%s --wavlength=%.3f%s', $body, $secs > 0 ? $secs : DSF_UNKNOWN, $tail );
     }

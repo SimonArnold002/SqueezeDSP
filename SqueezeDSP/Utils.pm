@@ -22,6 +22,17 @@ sub debug {
     $Plugins::SqueezeDSP::Plugin::log->info($thisapp . ": " . $txt . "\n");
 }
 
+# Logs a repeating failure once while it lasts (a missing settings file or log, met at every re-read of the page):
+# debugOnce( key, text ) logs the text when it differs from the last for that key; debugOnce( key ) marks it cleared.
+my %ONCE;
+sub debugOnce {
+    my ( $key, $txt ) = @_;
+    if ( !defined $txt ) { delete $ONCE{$key}; return }
+    return if defined $ONCE{$key} && $ONCE{$key} eq $txt;
+    $ONCE{$key} = $txt;
+    debug($txt);
+}
+
 sub oops {
     my ($client, $desc, $message) = @_;
     $Plugins::SqueezeDSP::Plugin::log->warn("oops: " . $desc . ' - ' . $message);
@@ -110,24 +121,17 @@ sub SaveJSONFile {
     return;
 }
 
-# ReplayGain in now playing (0.1.72.72, 0.1.72.73; Simon 2026-12-04: "the engine gets the replay gain from LMS use the same
-# method it does and run off that"). LMS shows a song's replayGain (the status query's replay_gain) and leaves it empty when
-# the player's own ReplayGain is off, as it is when SqueezeDSP applies it. The engine asks this query for the gains of each
-# track it starts (squeezedsp.trackgain, LyrionClient GetCurrentTrackGain; only with its ReplayGain on) and picks the one it
-# applies (ResolveReplayGain, LyrionDSPProcessAudio.go). _showGain makes the same pick from the same answer, read from the
-# request once it has gone (each value as the engine got it: a number, or a string), and puts it on the song. Since
-# 0.1.72.73 that pick is LMS's own (album_match); since 0.1.72.74 nothing is remembered between streams, as in LMS (the
-# engine's "same track again" file is gone). Only an answer the engine took is shown: the engine sends the time it stops
-# waiting (deadline:<Unix ms>), and an answer sent later than _GAIN_MARGIN_MS before it is never shown.
-# Display only: LMS sets the field and sends it to the player in one step (StreamingController.pm:1282-1320, _Stream), the
-# step that starts the engine, so this query always comes after it, and every new stream sets the field again. Run on a
-# timer due at once, so the engine's answer goes out first and waits for none of it. Written only when LMS's own is empty,
-# and not in Bypass (ByPassProcess applies no gain).
+# ReplayGain in now playing. LMS leaves a song's replay gain empty when the player's own ReplayGain is off, as it is
+# when SqueezeDSP applies it. The engine asks squeezedsp.trackgain for each track's gains and picks the one it applies;
+# _showGain makes the same pick from the same answer and puts it on the song, for display only.
+# - Only an answer the engine took is shown: the engine sends the time it stops waiting (deadline:<Unix ms>), and an
+#   answer sent later than _GAIN_MARGIN_MS before it is never shown.
+# - It runs on a timer due at once, so the engine's answer goes out first, and only when LMS's own field is empty and
+#   not in Bypass (which applies no gain).
 use constant _GAIN_MARGIN_MS => 150;    # the answer's way back to the engine (localhost) is well under 1 ms
 
-# a gain or peak as the engine reads one (LyrionClient parseOptionalFloatInterface): a JSON number is a number whatever
-# it is, 0 included; a JSON string is none when '', 'null' or '0', else its number. LMS's JSON::XS sends a scalar as a
-# string when it holds a string (SvPOKp), else as a number.
+# A gain or peak as the engine reads one: a JSON number is a number (0 included); a JSON string is none when '', 'null'
+# or '0', else its number. LMS's JSON::XS sends a scalar holding a string as a string, else as a number.
 sub _gainVal {
     my $v = shift;
     return undef if !defined $v || ref $v;
@@ -137,9 +141,8 @@ sub _gainVal {
     return $v =~ /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/ ? $v + 0 : undef;
 }
 
-# (0.1.72.74, Simon 2026-12-05: "yes to 7") a gain or peak as the answer sends it: always a JSON number, as LMS reads one (a
-# '0' is a gain of 0 there, `//` in fetchGainMode); anything not a finite number left out, so the engine takes it as none.
-# The engine's parse reads a STRING '0' as none (Fox's parseOptionalFloatInterface): sent as a number it never meets one.
+# A gain or peak as the answer sends it: always a JSON number, or left out if it isn't a finite number (the engine then
+# takes it as none). Never a string, since the engine reads a string '0' as none, not as 0 dB.
 sub _answerNum {
     my $v = shift;
     return undef if !defined $v || ref $v;
@@ -149,13 +152,13 @@ sub _answerNum {
     return $n;
 }
 
-# a setting as the engine reads it (LyrionDSPSettings): a number, else the default
+# A setting as the engine reads it: a number, else the default.
 sub _settingNum {
     my ( $v, $default ) = @_;
     return ( defined $v && !ref $v && $v =~ /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?\s*$/ ) ? $v + 0 : $default;
 }
 
-# parseBool: "1" or "true"
+# A switch as the engine reads it: "1" or "true".
 sub _settingOn {
     my $v = shift;
     return 0 unless defined $v;
@@ -163,9 +166,9 @@ sub _settingOn {
     return ( $s eq '1' || lc $s eq 'true' ) ? 1 : 0;
 }
 
-# The gain the engine applies: ResolveReplayGain's pick from the answer it got ($a, the request's results), then capByPeak.
-# Track only: the track's gain. Album only, LMS's Album mode: the album's gain whatever the neighbours, else the track's.
-# Smart, LMS's Smart: the album's gain in album order (album_match), else the track's. The fixed gain only where there is none.
+# The gain the engine applies: its pick from the answer it got ($a), then capped by the peak. Track: the track's gain.
+# Album (LMS's Album mode): the album's gain, else the track's. Smart: the album's gain when in album order, else the
+# track's. The fixed gain only where there is none.
 sub _pickGain {
     my ( $rg, $a ) = @_;
     my $default = _settingNum( $rg->{fixed_gain}, -6 );
@@ -186,7 +189,7 @@ sub _pickGain {
     elsif ( defined $tg )                                                                     { ( $gain, $peak ) = ( $tg, $tp ) }
     else                                                                                      { $gain = $default }
 
-    # capByPeak (LMS's preventClipping): no gain takes its peak past full scale
+    # cap by the peak, as LMS's preventClipping: no gain takes the peak past full scale
     if ( defined $peak && $peak > 0 ) {
         my $noclip = -20 * log($peak) / log(10);
         $gain = $noclip if $noclip < $gain;
@@ -194,16 +197,14 @@ sub _pickGain {
     return $gain;
 }
 
-# After the answer has gone: the pick for the song the engine started, onto that song when LMS's own field is empty
+# After the answer has gone: puts the pick for the song the engine started onto that song, if LMS's own field is empty.
 sub _showGain {
     my ( $client, $song, $request ) = @_;
     my $p  = Plugins::SqueezeDSP::Configuration::clientPrefs($client);
     my $rg = ref $p->{ReplayGain} eq 'HASH' ? $p->{ReplayGain} : {};
     return unless _settingOn( $rg->{enabled} );
-    # (0.1.72.75, Simon 2026-12-05: "fix it so its the same it should never have deviated") the gains and peaks read back
-    # as the numbers this plugin answered (_answerNum), never as text: anything that prints the answer after it has gone
-    # (LMS's network.jsonrpc debug log) marks each number as a string, and a 0 then read as the engine reads a STRING '0'
-    # (none: the fixed gain) though the engine got the number 0 and applied 0 dB
+    # read back as the numbers this plugin answered (_answerNum), never as text: a debug log printing the answer turns
+    # each number into a string, and a string '0' would read as no gain where the engine applied 0 dB
     my %a = map { $_ => scalar $request->getResult($_) } qw(url album_match);
     $a{$_} = _answerNum( scalar $request->getResult($_) ) for qw(track_gain track_peak album_gain album_peak);
     return if defined $request->getResult('error');
@@ -256,9 +257,8 @@ sub _trackGainQuery {
 
     $request->setStatusDone();
 
-    # (0.1.72.74, Simon 2026-12-05: "The metadata should not be passed if its not gone to the engine. It needs a guard"):
-    # an answer going out after the engine stopped waiting (it then applies the fixed gain) is never shown. An engine
-    # sending no deadline (before 0.1.72.74) is shown as before.
+    # an answer going out after the engine stopped waiting (it then applies the fixed gain) is never shown; an engine
+    # that sends no deadline (an older one) is shown as before
     my $deadline = $request->getParam('deadline');
     if ( defined $deadline && $deadline =~ /^\d+$/ && Time::HiRes::time() * 1000 > $deadline - _GAIN_MARGIN_MS ) {
         debug( sprintf( '_trackGainQuery: answered %d ms past the engine\'s wait (margin %d ms): not shown',
@@ -301,8 +301,8 @@ sub _getTrackGainDataFromTrack {
 			$data{track_gain} = $handler->trackGain($client, $url);
 		}
 
-		# Fall back to metadata for track gain/peak if not provided directly. TIDAL's metadata names the peak 'peak'
-		# (LMS-TIDAL API.pm, as its own trackGain reads it), Qobuz's 'replay_peak' (0.1.72.73: TIDAL was never capped)
+		# Fall back to metadata for track gain/peak if not provided directly. TIDAL names the peak 'peak', Qobuz
+		# 'replay_peak'
 		unless (defined $data{track_gain}) {
 			$data{track_gain} = $meta->{replay_gain} if $meta;
 			$data{track_peak} = $meta->{replay_peak} // $meta->{peak} if $meta;

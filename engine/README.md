@@ -64,43 +64,41 @@ named in `UPSTREAM`, plus the changes below. Only source is copied (`*.go`, `go.
   it (`Slim::Player::ReplayGain::preventClipping`): no track or album gain takes the peak it was measured
   with past full scale. The peaks were fetched and only logged. An album gain with no album peak is capped
   by the track's own peak (`albumPeak`), where LMS leaves it uncapped.
-- **The engine's own speed** (`foxAudioLib/gipsySpeed`, new; `foxAudioEncoder` `EncodeData`; `LyrionDSPProcessAudio`
-  `attachMeters`, `reportSpeed`). The FILL: the audio the engine writes to stdout and the time taken, its waits for
-  the reader left out, while the reader (LMS, so the player) takes everything, at a stream's start until the player's
-  buffer is full; window by window of 2 s of audio, the first window the reader holds back (its writes waiting over a
-  quarter of its time and over 50 ms) ends it and the figure stays that of the windows before. Exact by construction:
-  nothing measured while the player paces the stream is. Timing the output after the fill reads high (the stages before
-  the encoder work while its write waits: WAV out with the engine upsampling to 705.6k, no FIR, 37.9x flat out read 63x
-  paced like a player), and so does each stage's own working time (the stages also wait on each other and for a core:
-  DSD64 with a 1 s FIR 3.97x flat out, the busiest stage's own time 5.43x). The fill against the reader's own view of
-  it, M3, the 1 s FIR: DSD512 from 96k 2.14x / 2.13x, DSD64 4.72x / 4.63x, the WAV route 5.30x / 5.02x. A stream that
-  starts with the player's buffer full (a gapless change) has no fill: none reported. Each stage also counts its own
-  arithmetic (`Meter`: the WAV reader's conversion, our DSD reader's decode, the upsampler, each channel's
-  convolution in `foxConvolverPartition` `ConvolveChannel`, the merger's gains, width and crossfeed in `mergeChannels`,
-  the encoding), which names the BUSIEST stage. Every second the engine writes `<temp>/speed_<player>.json` (pid,
-  the fill's audio and time, whether it is over, the busiest stage). Tests: `go test ./gipsySpeed/`, `go test -vet=off
-  -run 'TestMeter|TestFill' ./foxAudioEncoder/`, `go test -vet=off -run TestMeter ./foxConvolverPartition/`, `go test
-  -run TestMeter ./foxAudioDecoder/gipsyDSDReader/` (in `foxAudioLib`), `go test ./LyrionDSPProcessAudio/` (in
-  `foxLyrionDSP`; the WAV reader's test is there, as Fox's own test file in `foxWavReader` does not compile).
-- **The engine's speed while it plays** (0.1.72.46; `foxAudioLib/gipsySpeed/runs.go`, new: `Lead`, `Runs`;
-  `foxAudioEncoder` `Out`, `WritesStdout`; `LyrionDSPProcessAudio` `attachLead`, `entryStage`, `reportSpeed`,
-  `RunsSpeed`). The fill measures only a stream's first seconds: once the player paces the stream nothing runs flat out
-  again. The engine now keeps its output ahead of the reader in a lead and refills it in runs, flat out: once the lead
-  holds its run's mark, its writes wait until the reader has taken it down to 1 s. The mark, set as each run starts, is
-  that 1 s, plus 2 s, plus the audio in the pipeline then (taken in, not yet out), up to 15 s: a shorter run is met from
-  what the stages after an early slowest stage hold and measures nothing (48k to 768k with the upsampler slowest). Each
-  run is timed where the audio ENTERS the pipeline (`entryStage`): a run starts with every stage held, so a block goes
-  in each time the slowest stage takes one, whichever stage that is (at the output a run reads high). The report holds
-  the runs of the last 10 s once there are any, else the fill, and is written from the engine's start; the end line
-  says `speed while playing`. NOT on Windows: LMS runs every Windows pipeline through its socketwrapper, which gives
-  each process 2 s once the pipeline's source has ended, then ends it (`socketwrapper.cpp`, `tidy`), and LMS reads the
-  lead at the player's pace, so a track's end would be cut: there the fill alone, as before. The output is unchanged:
-  13 routes byte for byte against the engine before, read flat out and read like a player, the FIR loaded (M3).
-  On an M3, read like a player against the same input read flat out: DSD256 from 44.1k 7.95-8.39x against 8.49, 48k to
-  768k by Kaiser extra-long (the upsampler the slowest) 7.61-7.95 against 7.74, a FIR-bound 705.6k 27-36 against 31.1;
-  at the limit (DSD512, two busy processes a core) 1.63-1.70 against 1.74. A load showed from the next run; with every
-  core busy and margin left the runs read up to 44% above a run that never rests (3.65-3.84 against 2.67). Tests: `go test ./gipsySpeed/` (in `foxAudioLib`), `go test -run 'Entry|AttachLead|ReportSpeed'
-  ./LyrionDSPProcessAudio/` (in `foxLyrionDSP`), `python3 -I t/engine_mutants.py 'lead|runs|entry|report:'`.
+- **The engine's own speed** (`foxAudioLib/gipsySpeed`: `Meter`, `Work`, `Slowest`, `Lead`; `foxAudioEncoder`
+  `EncodeData`, `Out`, `WritesStdout`; `LyrionDSPProcessAudio` `attachMeters`, `attachLead`, `reportSpeed`, `Speed`).
+  Each stage counts the audio it hands on and the time of its own arithmetic, its waits left out (`Meter`: the WAV
+  reader's conversion, our DSD reader's decode, the upsampler, each channel's convolution in `foxConvolverPartition`
+  `ConvolveChannel`, the merger's gains, width and crossfeed in `mergeChannels`, the encoding), and tells that time to
+  the engine's `Work`, which joins it with the other stages': time in which two stages work at once counts once, time in
+  which none works counts not at all. The speed is the audio the encoder handed on over that time, the last 10 s of
+  audio's (`speedKeep`); the slowest meter names the BUSIEST stage. Every second the engine writes
+  `<temp>/speed_<player>.json` (pid, the busiest stage, the audio and the time worked); the end line gives the whole
+  stream's (`speed while playing`). The engine waits for its input, which LMS hands over only as the player needs it
+  (`Slim/Player/Pipeline.pm`, `sysread`), and for its reader to take its output, and neither wait is its own. Until
+  2026-12-17 it timed its output instead: at a stream's start until the player's buffer was full (the fill, 0.1.72.35),
+  then in runs refilling the output it held ahead of LMS (0.1.72.46). Both counted the wait for a stream: a Qobuz stream
+  read 1-5x, at times below 1, where the same rate from a file read hundreds. The fill and the runs went. The output
+  they timed stays ahead of the reader in a LEAD (`Lead`), its marks now fixed: once the reader has taken it down to 1 s
+  (`LeadLow`) the engine refills it flat out by 2 s (`LeadRefill`), and rests until then; its high mark grew with what
+  the pipeline held, up to 15 s, for the runs alone. Without it the reader draws the engine's work a block at a time,
+  which runs slower (likely the cores' clocks; not measured): more CPU while playing, and a figure below the engine's
+  speed. NOT on Windows: LMS runs every Windows pipeline through its socketwrapper, which ends each process 2 s after
+  the pipeline's source has ended, and the reader takes a lead at the player's pace, so a track's end would be cut. Each
+  stage's own time alone reads high, as the stages work at once on several cores (DSD64 with a 1 s FIR 3.97x flat out,
+  the busiest stage's own time 5.43x). M3, 2026-12-17, played like a player from a stream (15x real time, 256 KB
+  waiting), with the lead against without: CPU 25% of a core against 39% at DSD256, 13 against 23 at 705.6k with a 1 s
+  FIR, 48 against 56 at DSD512 with the FIR, as 0.1.72.78's; memory 78, 102 and 120 MB against 66, 83 and 90
+  (0.1.72.78's 84, 104 and 131); the figure at DSD256 7.2-7.9 against 3.9-7.6 (flat out 7.9-8.0), at DSD512 with the FIR
+  3.8-4.0 against 3.0-3.9 (flat out 3.9-4.0). A stream that arrives slower than the engine works reads lower either way
+  (705.6k with the FIR from 15x: 26-30, flat out 46); light work reads in the hundreds (24/96 with ReplayGain alone
+  160-234). A refill of 1 s took up to 2 points more CPU, one of 4 s up to 21 MB more memory for the same CPU. It keeps
+  up: on 27 routes, among them a stream starved at half real time, a station, a source dead for 20 s and a pause, no
+  player waited on it more than 7 ms. The output is unchanged: eight routes byte for byte against the engine before, its
+  input whole, in lumps and from a file. Tests: `go test ./gipsySpeed/`, `go test -vet=off -run TestMeter
+  ./foxAudioEncoder/`, `go test -vet=off -run TestMeter ./foxConvolverPartition/`, `go test -run TestMeter
+  ./foxAudioDecoder/gipsyDSDReader/` (in `foxAudioLib`), `go test ./LyrionDSPProcessAudio/` (in `foxLyrionDSP`; the WAV
+  reader's test is there, as Fox's own test file in `foxWavReader` does not compile), `python3 -I t/engine_speed.py`,
+  `python3 -I t/engine_mutants.py '^(the (work|meters|report|lead):|no lead|a lead)'`.
 - **Bounds checks out of the hot loops** (Simon: "saving any time is plus regardless of how small a cpu gain it is").
   The same sums in the same order, so the same bits: six routes byte-identical before and after on Apple silicon and
   on x86 (under Rosetta), the FIR loaded. `foxConvolverPartition` `processChunk` (Fox's): the partitions' multiply-adds

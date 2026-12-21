@@ -1,26 +1,15 @@
 package Plugins::SqueezeDSP::Page;
-# The SqueezeDSP page (docs/fork-plan.md, round 2): one player's signal path, its processing
-# speed, and every setting (every one the classic page had since 0.1.72.57). The ONE interface since 2026-12-12 (Simon:
-# "We are using our view only": the classic page removed); plugins/SqueezeDSP/index.html serves this same page
-# (Plugin.pm handleWebIndex, body below; Material's player menu and its Extras both open that address: Plugin.pm
-# postinitPlugin).
+# The SqueezeDSP page: one player's signal path, its processing speed and every setting. Also served at
+# plugins/SqueezeDSP/index.html (Plugin.pm handleWebIndex), which Material's player menu and Extras open.
 #
-# A RAW HANDLER, so the bytes below are the whole document: no template and no skin. The classic
-# page was a template inside the classic skin's settings shell, which Material then framed, and
-# that shell's custom-select widgets are what showed the wrong value after a reload (ledger, THE
-# DROPDOWN SHOWS ITS FIRST OPTION). Here a select is a plain select. The recipe is HQPlayer
-# Bridge's Live page (Live.pm there), and its two traps hold here too:
-#   - a raw handler owns its STATUS CODE and its FRAMING: LMS fills in neither, so a missing
-#     code goes out as "HTTP/1.1  " and a missing Content-Length leaves the browser waiting
-#     for the end of a kept-alive connection;
-#   - the version is handed in at init, never fetched from Plugin.pm at request time: a page
-#     module that calls into Plugin.pm without loading it dies part way through the handler.
-# The page itself is a NON-interpolating heredoc with @@NAME@@ placeholders, so nothing in its
-# script is Perl's before it is JavaScript's. The script and the stylesheet are static files
-# in the plugin's HTML folder (HTML/EN/plugins/SqueezeDSP/live/), which LMS serves with a week's
-# cache, so their URLs carry the version and the server's start time.
-# Since 0.1.72.40 it also serves the engine's log as plain text at /squeezedsp/log (logText, below), the log's path
-# handed in at init as a reference, as the version is.
+# A raw handler, so the bytes below are the whole document, with no template or skin. Two traps of raw handlers:
+#   - it sets its own status code and Content-Length: LMS fills in neither, and without a length the browser waits for
+#     the connection to close;
+#   - the version is handed in at init: a page module that calls into Plugin.pm at request time can die part way.
+# The page is a non-interpolating heredoc with @@NAME@@ placeholders, so nothing in its script is read as Perl. Its
+# script and stylesheet are static files, cached for a week by LMS, so their URLs carry the version and the server's
+# start time.
+# Also serves the engine's log as plain text at /squeezedsp/log, and its loop timings at /squeezedsp/bench.
 use strict;
 use warnings;
 
@@ -63,16 +52,16 @@ my %LABELS = (
     dsdOutAdaptive => 'PLUGIN_SQUEEZEDSP_DSD_OUT_ADAPTIVE',
     dsdOutDsp   => 'PLUGIN_SQUEEZEDSP_DSD_OUT_DSP',
     dsdOutModulator => 'PLUGIN_SQUEEZEDSP_LIVE_DSD_OUT_MODULATOR',
-    # native DSD (the native round): the DSP rate's third choice and its integrator
+    # native DSD: the DSP rate's third choice and its integrator
     dsdNative     => 'PLUGIN_SQUEEZEDSP_DSD_NATIVE',
     dsdIntegrator => 'PLUGIN_SQUEEZEDSP_DSD_INTEGRATOR',
     dsdIntLin     => 'PLUGIN_SQUEEZEDSP_DSD_INT_LIN',
     dsdIntInt     => 'PLUGIN_SQUEEZEDSP_DSD_INT_INT',
     dsdIntMin     => 'PLUGIN_SQUEEZEDSP_DSD_INT_MIN',
-    # the tabs and the Sample Rate Converter, PCM and DSD Processing cards (Simon 2026-11-03)
+    # the tabs, and the Sample Rate Converter, PCM and DSD Processing cards
     tabDsp      => 'PLUGIN_SQUEEZEDSP_LIVE_TAB_DSP',
     tabSrc      => 'PLUGIN_SQUEEZEDSP_LIVE_TAB_SRC',
-    # the Signal tab, first, under a DSP Engine heading (Simon 2026-12-10)
+    # the Signal tab
     tabSignal   => 'PLUGIN_SQUEEZEDSP_LIVE_TAB_SIGNAL',
     dspEngine   => 'PLUGIN_SQUEEZEDSP_DSP_ENGINE',
     wiki        => 'PLUGIN_SQUEEZEDSP_WIKI',
@@ -92,14 +81,13 @@ my %LABELS = (
     dsdSourceUp    => 'PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_UP',
     dsdSourceOwn   => 'PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_OWN',
     dsdSourceLeave => 'PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_LEAVE',
-    # what each choice does, on its own button (Simon 2026-11-25: "tool tips on the upsample DSD choices explaining what
-    # they do"); the row's help keeps the DSF caveat
+    # what each choice does, on its own button; the row's help keeps the DSF caveat
     dsdSourceUpHelp    => 'PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_UP_HELP',
     dsdSourceOwnHelp   => 'PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_OWN_HELP',
     dsdSourceLeaveHelp => 'PLUGIN_SQUEEZEDSP_SRC_DSD_SOURCE_LEAVE_HELP',
     filterCd    => 'PLUGIN_SQUEEZEDSP_SRC_FILTER_CD',
     filterHiRes => 'PLUGIN_SQUEEZEDSP_SRC_FILTER_HIRES',
-    # the filter family's names (0.1.72.44): the dropdown and the signal path's row
+    # the filter families' names: the dropdown and the Signal tab's row
     filterKaiser => 'PLUGIN_SQUEEZEDSP_SRC_FILTER_KAISER',
     filterGauss => 'PLUGIN_SQUEEZEDSP_SRC_FILTER_GAUSS',
     filterHalfBand => 'PLUGIN_SQUEEZEDSP_SRC_FILTER_HALFBAND',
@@ -109,7 +97,7 @@ my %LABELS = (
     filterMedium => 'PLUGIN_SQUEEZEDSP_SRC_FILTER_MEDIUM',
     filterLong  => 'PLUGIN_SQUEEZEDSP_SRC_FILTER_LONG',
     filterXLong => 'PLUGIN_SQUEEZEDSP_SRC_FILTER_XLONG',
-    # the filter guide's link (filters.html, 0.1.72.59): beside the filters on the SRC tab and the modulator on the DSD tab
+    # the filter guide's link (filters.html), beside the SRC tab's filters and the DSD tab's modulator
     filterGuide => 'PLUGIN_SQUEEZEDSP_FILTER_GUIDE',
     pcmProc     => 'PLUGIN_SQUEEZEDSP_PCM_PROC',
     pcmProcHelp => 'PLUGIN_SQUEEZEDSP_PCM_PROC_HELP',
@@ -122,8 +110,7 @@ my %LABELS = (
     dspOffTab   => 'PLUGIN_SQUEEZEDSP_LIVE_DSP_OFF_TAB',
     preferNative    => 'PLUGIN_SQUEEZEDSP_PREFER_NATIVE',
     preferNativeOff => 'PLUGIN_SQUEEZEDSP_PREFER_NATIVE_OFF',
-    # the controls that were on the classic page alone until 0.1.72.57 (Simon 2026-11-20: "interface parity"), with
-    # the classic page's own labels and help
+    # presets, convolution, crossfeed, the equaliser and the rest, with their help
     presetHelp  => 'PLUGIN_SQUEEZEDSP_PRESET_HELP',
     reset       => 'PLUGIN_SQUEEZEDSP_LIVE_RESET',
     clearLog    => 'PLUGIN_SQUEEZEDSP_LIVE_CLEAR_LOG',
@@ -189,7 +176,7 @@ my %LABELS = (
     firStrengthHelp => 'PLUGIN_SQUEEZEDSP_FIRSTRENGTH_HELP',
     crossfeed   => 'PLUGIN_SQUEEZEDSP_CROSSFEED',
     crossfeedHelp => 'PLUGIN_SQUEEZEDSP_CROSSFEED_HELP',
-    # the help for rows that had none (Simon 2026-12-10: "add some tool tips for our added settings")
+    # help for the rows we added
     rgModeHelp      => 'PLUGIN_SQUEEZEDSP_RG_MODE_HELP',
     upTargetHelp    => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_TARGET_HELP',
     upMaxHelp       => 'PLUGIN_SQUEEZEDSP_UPSAMPLE_MAX_HELP',
@@ -208,16 +195,23 @@ my %LABELS = (
     clipHistory => 'PLUGIN_SQUEEZEDSP_LIVE_CLIP_HISTORY',
     dsdDecoder  => 'PLUGIN_SQUEEZEDSP_LIVE_DSD_DECODER',
     dsdLowpass  => 'PLUGIN_SQUEEZEDSP_LIVE_DSD_LOWPASS',
-    dsdNoLowpass => 'PLUGIN_SQUEEZEDSP_LIVE_DSD_NO_LOWPASS',
     preamp      => 'PLUGIN_SQUEEZEDSP_PREAMP',
+    headroom    => 'PLUGIN_SQUEEZEDSP_LIVE_HEADROOM',
+    balanceLeft => 'PLUGIN_SQUEEZEDSP_LIVE_BALANCE_LEFT',
+    balanceRight => 'PLUGIN_SQUEEZEDSP_LIVE_BALANCE_RIGHT',
+    peakPreamp  => 'PLUGIN_SQUEEZEDSP_LIVE_PEAK_PREAMP',
+    peakInternal => 'PLUGIN_SQUEEZEDSP_LIVE_PEAK_INTERNAL',
+    peakRate    => 'PLUGIN_SQUEEZEDSP_LIVE_PEAK_RATE',
+    peakOutput  => 'PLUGIN_SQUEEZEDSP_LIVE_PEAK_OUTPUT',
+    peakLevel   => 'PLUGIN_SQUEEZEDSP_LIVE_PEAK_LEVEL',
+    peakInput   => 'PLUGIN_SQUEEZEDSP_LIVE_PEAK_INPUT',
     preampHelp  => 'PLUGIN_SQUEEZEDSP_PREAMP_HELP',
     balance     => 'PLUGIN_SQUEEZEDSP_BALANCE',
     balanceHelp => 'PLUGIN_SQUEEZEDSP_BALANCE_HELP',
     width       => 'PLUGIN_SQUEEZEDSP_WIDTH',
     widthHelp   => 'PLUGIN_SQUEEZEDSP_WIDTH_HELP',
     apply       => 'PLUGIN_SQUEEZEDSP_LIVE_APPLY',
-    # settings waiting to be saved, said plainly (Simon 2026-11-25: "the UI needs to feedback and say settings will be
-    # lost or save now"): beside the button while they wait, and in the page's own box when leaving
+    # unsaved changes: shown beside the Save button, and in the page's own box when leaving
     unsaved     => 'PLUGIN_SQUEEZEDSP_LIVE_UNSAVED',
     leaveAsk    => 'PLUGIN_SQUEEZEDSP_LIVE_LEAVE_ASK',
     dontSave    => 'PLUGIN_SQUEEZEDSP_LIVE_DONT_SAVE',
@@ -235,18 +229,16 @@ my %LABELS = (
     realtime    => 'PLUGIN_SQUEEZEDSP_LIVE_REALTIME',
     totalCpu    => 'PLUGIN_SQUEEZEDSP_LIVE_TOTAL_CPU',
     measuring   => 'PLUGIN_SQUEEZEDSP_LIVE_MEASURING',
-    notInPath   => 'PLUGIN_SQUEEZEDSP_LIVE_NOT_IN_PATH',
     stopped     => 'PLUGIN_SQUEEZEDSP_LIVE_STOPPED',
     paused      => 'PLUGIN_SQUEEZEDSP_LIVE_PAUSED',
+    buffering   => 'BUFFERING',    # LMS's own word, in all its languages
     source      => 'PLUGIN_SQUEEZEDSP_LIVE_SOURCE',
     stages      => 'PLUGIN_SQUEEZEDSP_LIVE_STAGES',
-    float       => 'PLUGIN_SQUEEZEDSP_LIVE_FLOAT',
     back        => 'PLUGIN_SQUEEZEDSP_LIVE_BACK',
     noPlayer    => 'PLUGIN_SQUEEZEDSP_LIVE_NO_PLAYER',
     saved       => 'PLUGIN_SQUEEZEDSP_LIVE_SAVED',
     saveFailed  => 'PLUGIN_SQUEEZEDSP_LIVE_SAVE_FAILED',
     off         => 'PLUGIN_SQUEEZEDSP_LIVE_OFF',
-    bypassed    => 'PLUGIN_SQUEEZEDSP_LIVE_UP_BYPASSED',
     dsdUp       => 'PLUGIN_SQUEEZEDSP_LIVE_UP_DSD',
 );
 
@@ -280,16 +272,15 @@ sub _handler {
     return;
 }
 
-# the document as octets on the wire: LMS counts a body's length under use bytes (Slim::Web::HTTP
-# prepareResponseForSending); this handler's and Plugin.pm handleWebIndex's (the same page at plugins/SqueezeDSP/index.html)
+# The document as bytes, as LMS counts a body's length. Used by this handler and by Plugin.pm handleWebIndex (the same
+# page at plugins/SqueezeDSP/index.html).
 sub body {
     my $body = page();
     $body = Encode::encode_utf8($body) if utf8::is_utf8($body);
     return $body;
 }
 
-# The document: the labels in the server's language, as JSON the script reads; the version and
-# the cache key for the static files
+# The document: the labels in the server's language (as JSON for the script), the version and the static files' key.
 sub page {
     my %L = map { $_ => Slim::Utils::Strings::string( $LABELS{$_} ) } keys %LABELS;
     my $json = JSON::XS->new->ascii->canonical->encode( { strings => \%L, version => $VERSION } );
@@ -297,10 +288,7 @@ sub page {
     my $v = _esc("$VERSION-$BOOT");
     my $html = $PAGE;
     $html =~ s/\@\@TITLE\@\@/_esc( $L{title} )/ge;
-    # the player buttons' card is headed Player (Simon 2026-12-09: "We dont need the text saying Squeezedsp (Gipsy SRC
-    # Version) on all views its in the main material menu have it say Player as the are below", then "Line up Player
-    # properly as its offset, also ensure spacing is same as other menu headings": a card's h2, as Signal path's); the
-    # tab's title keeps the name
+    # the player buttons' card is headed Player; the tab's title keeps the plugin's name
     $html =~ s/\@\@PLAYER\@\@/_esc( $L{player} )/ge;
     $html =~ s/\@\@V\@\@/$v/g;
     $html =~ s/\@\@DATA\@\@/$json/;
@@ -316,11 +304,9 @@ sub _esc {
     return $s;
 }
 
-# /squeezedsp/log (0.1.72.40, Simon: "make the logs viewable over HTTP"): the engine's log, squeezedsp.log in LMS's log
-# folder, which LMS does not serve, as plain text and read-only: its last lines (lines=, default 300, at most 5000) from
-# its last 2 MB (read from there, so a long log never holds the server), one player's (player=, its id or its name; the
-# engine writes the player's id on each line), those holding a text (match=, any case). With a player, its gapless
-# note first (Gapless.pm), as the plugin last wrote it.
+# /squeezedsp/log: the engine's log (which LMS doesn't serve) as read-only plain text. Its last lines (lines=, default
+# 300, at most 5000) from its last 2 MB, so a long log never holds the server; one player's (player=, id or name); those
+# holding a text (match=, any case). With a player, its gapless note first.
 our $LOG_TAIL = 2 * 1024 * 1024;
 
 sub _logHandler {
@@ -382,9 +368,8 @@ sub logText {
     return join( '', map { "$_\n" } @out, @lines );
 }
 
-# /squeezedsp/bench (0.1.72.46, Simon 2026-11-06: x86 figures from the server's own CPU, with no ssh and no play test):
-# the engine's own timing of its loops (SqueezeDSP --bench, about ten seconds of one core), as plain text, the last
-# run's. run= starts one in the background at a lower priority (never two at once, never on Windows).
+# /squeezedsp/bench: the engine's own loop timings (SqueezeDSP --bench, about 10 s of one core), as plain text, from
+# the last run. run= starts one in the background at a lower priority (never two at once, never on Windows).
 our $BENCH_STALE = 120;    # seconds: a run's part file older than this is a run that died
 
 sub _benchHandler {
@@ -430,8 +415,8 @@ sub benchText {
     return join( '', map { "$_\n" } @say, $last );
 }
 
-# startBench: the engine's --bench into part, renamed to out when it ends, through /bin/sh in the background so LMS
-# never waits on it. undef when started, else why not.
+# Starts the engine's --bench in the background through /bin/sh, so LMS never waits on it. Writes to part, renamed to
+# out when done. Returns undef when started, else the reason it didn't.
 sub startBench {
     my ( $part, $out ) = @_;
     return 'not on Windows' if $^O =~ /MSWin/;
@@ -441,7 +426,7 @@ sub startBench {
     return;
 }
 
-# benchCommand: startBench's shell command, each path quoted for /bin/sh
+# startBench's shell command, each path quoted for /bin/sh.
 sub benchCommand {
     my $q = sub { ( my $s = shift ) =~ s/'/'\\''/g; "'$s'" };
     my ( $bin, $part, $out ) = map { $q->($_) } @_;
@@ -457,9 +442,8 @@ $PAGE = <<'HTML';
 <title>@@TITLE@@</title>
 <link rel="stylesheet" href="/material/html/font/font.css">
 <script>
-// Material's theme, read the way the classic skin's settings header reads it: Material records
-// the choice in localStorage on this same origin. 'darker' is dark, 'auto' follows the system, a
-// '-colored' or '-standard' suffix is a variant, a 'user:' theme lives under its own path.
+// Material's theme and colour, from the choice Material keeps in localStorage on this same origin: 'darker' is dark,
+// 'auto' follows the system, a '-colored' or '-standard' suffix is a variant, a 'user:' theme lives under its own path.
 (function () {
     var theme, col;
     try {
@@ -479,10 +463,9 @@ $PAGE = <<'HTML';
     if (col) { css(col.indexOf('user:') === 0 ? '/material/usercolor/' + col.substring(5) : '/html/css/colors/' + col + '.min.css'); }
     document.documentElement.className = isLight ? 'lt' : 'dk';
 }());
-// MATERIAL'S COLOURS BEFORE THE FIRST DRAW (0.1.72.77; Discography's materialLook, 0.56.162): inside Material's dialog,
-// Material copies these names from its #iframe-page onto this page only on the frame's load (iframe-dialog.js copyVars,
-// 542-565), and shows the frame after 500 ms if the load is slower; so the same names from the same place, here, as the
-// head is read. Material's own copy follows with the same values. Outside Material: nothing.
+// Material's colours before the first draw: inside Material's dialog, Material copies these values onto the page only
+// once the frame has loaded, and may show the frame before that, so the same values are copied here as the head is
+// read. Outside Material: nothing.
 (function () {
     var pw = null, page = null;
     try { pw = window.parent !== window && window.parent.document ? window.parent : null; } catch (e) { pw = null; }
@@ -500,8 +483,7 @@ $PAGE = <<'HTML';
         });
     } catch (e) {}
 }());
-// DRAWN WHOLE, NEVER IN STAGES (Simon 2026-12-10: Material's switch reloads the page, "I feel you likely can make it
-// smoother"): the page stays hidden until its first round of reads has drawn (sqdsp_live.js done), at most 1.5 s
+// drawn whole, never in stages: the page stays hidden until its first round of reads has drawn, at most 1.5 s
 document.documentElement.classList.add('sqdsp-wait');
 setTimeout(function () { document.documentElement.classList.remove('sqdsp-wait'); }, 1500);
 </script>
@@ -509,10 +491,8 @@ setTimeout(function () { document.documentElement.classList.remove('sqdsp-wait')
 </head>
 <body>
 <div class="wrap">
-  <!-- the top bar (Simon 2026-12-10: "remove version number completely and on web the player is repeated next to it ...
-       We have the material info icon to show the wiki this replaces the ?"): the info icon (Material's info_outline, Material
-       Design Icons, Apache 2.0), the status dot and Saved at the left; Reset (sqdsp_live.js) at the right; Debug is on the
-       Debug tab (2026-12-12); no Classic View (the classic page removed 2026-12-12) -->
+  <!-- the top bar: the info icon to the wiki (Material Design Icons' info_outline, Apache 2.0), the status dot and
+       Saved at the left; Reset (sqdsp_live.js) and Back at the right -->
   <div class="top">
     <button type="button" class="info" id="wiki"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg></button>
     <span class="dot" id="dot"></span>
