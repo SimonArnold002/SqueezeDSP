@@ -1,17 +1,9 @@
-// SqueezeDSP fork (0.1.72.77): ONE WIDTH RULE, BOTH PAGES (the classic page and the SqueezeDSP page load this copy;
-// Simon 2026-12-10: "classic and web are still very different sizes on the width"). Each page's CSS sets
-// html { width: calc(100vw - var(--sqdsp-sb)) } and the same column (900px, centred, clamp(12px, 1.6vw, 20px) each side).
-// THE PAGE AS WIDE WHETHER IT SCROLLS OR NOT (0.1.72.77; Simon 2026-12-10: "widht is changing with different DSP buttons
-// being pressed ... press any selector switch its still doing it"). Measured in Material: a press or a tab that made the
-// page taller or shorter than its frame brought or took away the frame's scrollbar (Material's own, 10px, a classic one
-// even where the system's float over the page), and with it 10px of width: every row moved sideways. Neither
-// scrollbar-gutter: stable nor overflow-y: scroll on the page keeps that room in Material's frame (measured: no track
-// drawn, the width unchanged). So the scrollbar is measured and the page is always that much narrower (sqdsp_all.css
-// --sqdsp-sb); a scrollbar that floats over the page measures 0 and takes nothing. Measured again whenever a stylesheet
-// is added, as Material adds its own to the frame after the load, and at the load.
-// A touch screen holds back nothing (Simon 2026-12-10: "check both views for rendering width as they are not the same",
-// "Web view on mobile is wider"): its scrollbar floats over the page and never moves it, yet Material's scrollbar style in
-// the frame made the measure say 10px (WebKit at a phone's width: content 12..368 of 390, the SqueezeDSP page's 12..378).
+// Keeps the page the same width whether it scrolls or not. In Material's frame a change that made the page taller or
+// shorter than the frame added or removed a 10px scrollbar, and every row moved sideways. Neither scrollbar-gutter nor
+// overflow-y: scroll keeps that room in Material's frame, so the scrollbar is measured and the page is always that much
+// narrower (--sqdsp-sb). A scrollbar that floats over the page measures 0. Measured at load and whenever a stylesheet
+// is added (Material adds its own after the load). A touch screen holds back nothing: its scrollbar floats, though
+// Material's scrollbar style made the measure say 10px.
 (function () {
     var root = document.documentElement;
     function measure() {
@@ -34,29 +26,27 @@
     }
 }());
 
-// THE LAST CARD FILLS THE PAGE (Simon 2026-12-10: "The bottom section grey area should fil the space and expand as needed for
-// when PEQ bands are added"): the open tab's card reaches down to 12px above the pinned support links (or the window's foot)
-// and grows past it with its content. SqdspFill.start(get, prop): get() the card now shown; prop 'minHeight' (a div) or
-// 'height' (a table, whose height is its least). Fitted again on a resize, a tab change (SqdspFill.fit()) and whenever the
-// page's height changes (a ResizeObserver; a fit that changes nothing stops there).
+// Makes the open tab's card reach down to 12px above the pinned links (or the window's foot), growing past it with its
+// content (its min-height). SqdspFill.start(get): get() returns the card shown. Fitted again on a resize, a tab change
+// (SqdspFill.fit()) and whenever the page's height changes.
 var SqdspFill = (function () {
-    var get = null, prop = 'minHeight', last = null;
+    var get = null, last = null;
     function fit() {
         if (!get) return;
         var el = get();
-        if (last && last !== el) last.style[prop] = '';
+        if (last && last !== el) last.style.minHeight = '';
         last = el;
         if (!el) return;
-        var foot = document.querySelector('.sqdsp-support, .support');
+        var foot = document.querySelector('.support');
         var fr = foot && foot.getBoundingClientRect();
         var floor = (fr && fr.height && getComputedStyle(foot).position === 'fixed') ? fr.top : window.innerHeight;
         var want = Math.floor(floor - 12 - el.getBoundingClientRect().top);
-        var now = parseFloat(el.style[prop]) || 0;
-        if (want > 0 && Math.abs(want - now) > 1) el.style[prop] = want + 'px';
-        else if (want <= 0 && now) el.style[prop] = '';
+        var now = parseFloat(el.style.minHeight) || 0;
+        if (want > 0 && Math.abs(want - now) > 1) el.style.minHeight = want + 'px';
+        else if (want <= 0 && now) el.style.minHeight = '';
     }
-    function start(g, p) {
-        get = g; prop = p || 'minHeight';
+    function start(g) {
+        get = g;
         window.addEventListener('resize', fit);
         window.addEventListener('load', fit);
         if (window.ResizeObserver) { var t = 0; new ResizeObserver(function () { cancelAnimationFrame(t); t = requestAnimationFrame(fit); }).observe(document.body); }
@@ -65,14 +55,13 @@ var SqdspFill = (function () {
     return { start: start, fit: fit };
 })();
 
-// MORE TABS THAT WAY, BOTH PAGES' TAB ROWS (Simon 2026-12-10: "For a view that goes off page is it possible to indicate in
-// some way?"; a fade and an arrow): SqdspMore.wrap(bar, wrapClass) puts the row in a box whose end it runs past fades and
-// shows an arrow (classes tabmore l / r; the box more-l / more-r), gone once scrolled to that end; the arrow moves the row
-// most of a screen. Each page styles them. Returns the box.
+// Shows there are more tabs off the edge: SqdspMore.wrap(bar) puts the tab row in a box (.tabwrap) that fades and
+// shows an arrow at an end it runs past (classes tabmore l / r; the box more-l / more-r), until scrolled there. The
+// arrow moves the row most of a screen. Returns the box.
 var SqdspMore = (function () {
-    function wrap(bar, wrapClass) {
+    function wrap(bar) {
         var box = document.createElement('div');
-        box.className = wrapClass || 'tabwrap';
+        box.className = 'tabwrap';
         bar.parentNode && bar.parentNode.insertBefore(box, bar);
         box.appendChild(bar);
         ['l', 'r'].forEach(function (side) {
@@ -83,13 +72,11 @@ var SqdspMore = (function () {
             a.setAttribute('aria-hidden', 'true');
             a.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="'
                 + (side === 'l' ? 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z' : 'M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z') + '"/></svg>';
-            // to a place inside the row, never past its ends (Simon 2026-12-10, an iPhone on PEQ: "the arrow to go back can
-            // take it too far over"; WebKit's smooth scroll by an amount ran into the bounce past the start and stayed there)
+            // scroll to a place inside the row, never past its ends (WebKit's smooth scroll by an amount ran into the
+            // bounce past the start and stayed there)
             a.addEventListener('click', function () {
                 var by = Math.max(80, bar.clientWidth * 0.7) * (side === 'l' ? -1 : 1);
                 var to = Math.max(0, Math.min(bar.scrollWidth - bar.clientWidth, bar.scrollLeft + by));
-                // (scroll, never scrollTo: the classic skin's prototype.js replaces an element's scrollTo with one that
-                // scrolls the window)
                 if (bar.scroll) bar.scroll({ left: to, behavior: 'smooth' }); else bar.scrollLeft = to;
             });
         });
@@ -103,7 +90,7 @@ var SqdspMore = (function () {
         setTimeout(mark, 0);
         return box;
     }
-    // a tab brought into view in its row
+    // scrolls a tab into view in its row
     function inView(el) {
         var row = el && el.parentNode;
         if (!row || row.scrollWidth <= row.clientWidth) return;
@@ -114,14 +101,11 @@ var SqdspMore = (function () {
     return { wrap: wrap, inView: inView };
 })();
 
-// THE BOX BEING TYPED IN STAYS IN SIGHT, BOTH PAGES (Simon 2026-12-10, an iPhone: "When using input boxes to type they are
-// not focusing on them which is supposed to happen so you cant see what your typing"). In Material's frame the phone's
-// keyboard covers the frame's lower part and nothing moves the frame's page. When a text or number box takes the focus,
-// and again as the keyboard settles (the window's visible part changing size), the part of the frame still visible is
-// worked out from the top window's visualViewport and the frame's place in it; a box outside it is brought to a third of
-// the way down that part. Room under the page's end is added for that while the box has the focus (a box near the
-// end could not otherwise go up), taken away when it loses it: the root's bottom padding (the classic page's body has a
-// set height, so a block added in it made the page no longer). A box already in sight is left where it is (a desktop).
+// Keeps the box being typed in visible. In Material's frame on a phone the keyboard covers the frame's lower part and
+// nothing scrolls the page. When a text or number box takes focus, and again as the keyboard settles, the frame's
+// visible part is worked out from the top window's visualViewport; a box outside it is brought to a third of the way
+// down. Room is added under the page's end while the box has focus (so a box near the end can go up), and removed when
+// it loses it. A box already visible is left alone (a desktop).
 var SqdspType = (function () {
     var KIND = /^(text|search|number|email|url|tel|password)$/;
     var box = null, room = false, timers = [];

@@ -1,47 +1,32 @@
 package Plugins::SqueezeDSP::Gapless;
-# The gapless round (2026-11-05, ledger THE GAPLESS ROUND): every stage of the engine with a memory runs across a gapless
-# join as one stream, and a track that nothing follows plays its filters out (Simon: "We cant have gaps where filters
-# are not applied. It works for HQPlayer gapless and Roon so this needs to."). LMS runs an engine a track, and an engine
-# cannot see what follows it, so this module tells it, in a note per player in the engine's temp folder (gapless_<id>,
-# the id cleaned as the engine cleans it, sanitizeClientID), written whole and renamed into place (engine gapless.go):
-#   continues=1   LMS streams this track gaplessly after the last one: its queue holds both (StreamingController.pm
-#                 _Stream puts the new song on before Song::open builds the command; two at most, Bug 5103), the last
-#                 still streaming or playing, and this one is no seek (Song::open sets seekdata, and a seek through the
-#                 rule $transcoder->{start}, before it builds the command);
-#   prev=<url>    the last song's stream URL, which LMS gave that song's engine as --trackURL ($URL$ is the song's
-#                 streamUrl, Song.pm:577): the engine takes a residual only from that track;
-#   this=, next=  this track's and the next one's rate, kind (pcm or dsd) and channels, as LMS knows them;
-#   follows=1     a track follows this one (as the controller's nextsong will pick it: repeat, shuffle, the end);
-#   exact=1       the player needs a stream's true length before its first byte (the exact-length round, step 4,
-#                 docs/exact-length-plan.md part B): our per-player option says so (exactLength); the engine then
-#                 decides the stream's end at its start, from this note, and its header states that stream's count.
-# The whole note at each of our streams' start (the wrap of tokenizeConvertCommand2, Upsample.pm); at every change to a
-# player's playlist its follows and next again, as the engine reads the note once more when it reaches its input's end,
-# a few seconds before the track stops playing (the player's buffer). A queue changed inside those seconds can still
-# cost that one join: a track added then follows after the last one's tails played out (a short gap), one removed takes
-# the tail the last one kept for it. Under the exact contract the end was decided at the start, so a next track removed
-# (or swapped for another output format) at any time during the track leaves the held tail in the residual, and it is
-# not played: nothing is ever added to a play queue (Simon 2026-11-15). tail() builds the command that would play it on
-# its own (the engine's --tail); nothing queues it.
+# Gapless across our engine. LMS runs one engine per track, and an engine can't see what follows it, so filters with a
+# memory would restart at every join and a last track would cut its filters off. This module writes each player a note
+# (gapless_<id> in the engine's temp folder) that tells the engine:
+#   continues=1   this track follows the last one gaplessly (both in LMS's queue, and this isn't a seek)
+#   prev=<url>    the last track's stream URL: the engine takes the carried-over audio only from that track
+#   this=, next=  this track's and the next one's rate, kind (pcm or dsd) and channels
+#   follows=1     a track follows this one (repeat and shuffle included)
+#   exact=1       the player needs the stream's true length up front (exactLength), so the engine settles its end at
+#                 the start
+# The whole note is written at each of our streams' start, and its follows/next again at every playlist change. The
+# engine reads it again a few seconds before its input ends, so a queue change inside those seconds can still cost one
+# join. Under exact=1 a tail held for a next track that is then removed is not played: nothing is ever added to a play
+# queue. tail() builds the command that would play it on its own.
 use strict;
 use File::Spec;
 use Scalar::Util qw(weaken refaddr);
 
 my @FIELDS = qw(continues prev this follows next exact);
 
-# each player's last stream of ours, the command as LMS will run it (tail)
+# player id -> its last stream of ours, as LMS will run it (for tail)
 my %LAST;
 
-# each player's streams of ours for the songs in LMS's queue: the song playing and at most the one streamed after it
-# (StreamingController _roomInQueue, :1006-1009), { refaddr of the song => { command, source, song (weak) } }, set at each
-# stream's start, where the command is seen once (the wrap, Upsample.pm), and a song LMS has let go of dropped then. LMS
-# keeps no stream's command, and the Signal tab reads what runs for the song playing, also while the next one streams
-# (Simon 2026-12-18: "Its just a readout of whats being done"; Status::_commandRows). source: the source as LMS handed it
-# to the rule (_source), which a command whose engine reads a header does not state (Simon 2026-12-19: "you are not using
-# the sources rate")
+# player id -> our streams for the songs in LMS's queue (the playing one and at most one after it):
+# { song's refaddr => { command, source, song (weak) } }. Set at each stream's start, the only time the command is seen;
+# a song LMS has let go of is dropped then. The Signal tab reads the playing song's, also while the next one streams.
 my %SONGS;
 
-# this song's stream of ours to player $id, its entry, or undef (none of ours, or a song LMS no longer holds)
+# This song's stream of ours on player $id, or undef (not ours, or LMS no longer holds the song).
 sub streamOf {
     my ( $id, $song ) = @_;
     return undef unless defined $id && ref $song;
@@ -49,12 +34,9 @@ sub streamOf {
     return ( $e && ref $e->{song} && refaddr( $e->{song} ) == refaddr($song) ) ? $e : undef;
 }
 
-# The source as LMS hands it to the rule that streams it: { rate, channels } as $SAMPLERATE$ and $CHANNELS$ carry them
-# (TranscodingHelper.pm 450-452: the track's, or LMS's 44100 and 2 where it has none), which our stream start acts on
-# (Upsample's target, the now-playing hook), and bits, the track's own depth, none where it states none (an MP3; LMS's
-# $SAMPLESIZE$ is 16 there). Not LMS's now playing: for a stream through us that is what we send the player (Song.pm
-# 639-654, our hook), which a service may report as its track's (Radio Paradise's getMetadataFor gives
-# $song->samplerate: 176.4k 24-bit for its 44.1k FLAC, rig 2026-12-19)
+# The source as LMS hands it to our rule: { rate, channels, bits }. Rate and channels as LMS fills them into the
+# command (44100 and 2 where the track has none); bits only where the track states them. Not now playing, which for our
+# stream shows what we send the player.
 sub _source {
     my ( $t, $song ) = @_;
     my $bits = eval { $song->currentTrack->samplesize };
@@ -62,9 +44,9 @@ sub _source {
              bits => ( defined $bits && $bits =~ /^\d+$/ && $bits > 0 ) ? 0 + $bits : undef };
 }
 
-# at a stream's start: the songs LMS no longer holds dropped, and the entry of the song it streams (the queue's first) set
-# to this command and its source, or dropped for a stream not ours (undef). The same song's stream opened again (a seek, a
-# save's restart, a resume, a reconnect) keeps whether LMS had it playing (played: Status::_plays)
+# At a stream's start: drops songs LMS no longer holds, and records this command and source for the song it streams
+# (undef: the stream isn't ours, so drop it). The same song opened again (a seek, a restart, a resume) keeps whether
+# it had played.
 sub _keep {
     my ( $id, $queue, $command, $source ) = @_;
     return unless defined $id && ref $queue eq 'ARRAY';
@@ -85,11 +67,9 @@ sub _keep {
     delete $SONGS{$id} unless %$s;
 }
 
-# A player that needs a stream's true length before its first byte (a UPnP or bridged player that gets stuck at the end
-# of a track) has our own per-player option on: "Exact track length" (ExactLength 1 in its settings). Ours alone: no
-# other plugin has to declare anything (Simon 2026-11-15). ON BY DEFAULT since 0.1.72.57 (Simon 2026-11-20: "exact
-# track lenght should be on by default"; on native squeezelite it "made no difference"): a player whose settings hold
-# no ExactLength takes it; one holding 0 (or anything but 1) does not; settings that cannot be read, no.
+# Whether this player needs a stream's true length before its first byte (a UPnP or bridged player that sticks at a
+# track's end): our "Exact track length" option. On by default: settings without ExactLength count as on; 0 or anything
+# but 1 is off; unreadable settings, off.
 sub exactLength {
     my $client = shift;
     return 0 unless ref $client;
@@ -100,7 +80,7 @@ sub exactLength {
     return "$v" eq '1' ? 1 : 0;
 }
 
-# The note's path for a player id; undef without the temp folder or an id
+# The note's path for a player id; undef without the temp folder or an id.
 sub path {
     my $id  = shift;
     my $dir = $Plugins::SqueezeDSP::Plugin::pluginTempDataDir;
@@ -109,8 +89,7 @@ sub path {
     return File::Spec->catfile( $dir, "gapless_$clean" );
 }
 
-# One of our rules: it runs our engine (its [SqueezeDSP] tag, as WavLength::ours and Configuration know our rules), in
-# any format
+# Whether a rule is ours: it runs our engine (its [SqueezeDSP] tag), in any format.
 sub ours {
     my $t = shift;
     return 0 unless ref $t eq 'HASH';
@@ -118,7 +97,7 @@ sub ours {
     return index( $t->{command} // '', $tag ) >= 0 ? 1 : 0;
 }
 
-# A track's rate, kind and channels for the note, "44100:pcm:2"; a part LMS does not know is 0 or empty
+# A track's rate, kind and channels for the note, as "44100:pcm:2"; what LMS doesn't know is 0 or empty.
 sub kind {
     my $track = shift;
     return '' unless ref $track;
@@ -131,11 +110,9 @@ sub kind {
     return "$rate:$k:$ch";
 }
 
-# Whether a song follows the streaming one, and its kind: the song the controller's nextsong will pick
-# (StreamingController.pm:848-896: repeat one, the same; repeat all, back to the first; else none past the end; the
-# playlist's own order, shuffled or not, Playlist::song), worked out here because nextsong is no query: at the end with
-# shuffle and repeat all it reshuffles the playlist (reshuffleOnRepeat), which a note must never do. There the next song
-# is not known until LMS picks it: one follows, its kind unknown.
+# Whether a song follows the streaming one, and its kind: the song LMS will pick next (repeat one, repeat all, the
+# playlist's order, shuffled or not). Worked out here because asking LMS would reshuffle the playlist at the end with
+# shuffle and repeat all; there the next song isn't known until LMS picks it, so one follows, kind unknown.
 sub following {
     my ( $client, $c ) = @_;
     my $count = eval { Slim::Player::Playlist::count($client) } || 0;
@@ -150,15 +127,13 @@ sub following {
         $next = 0;
     }
     my $track = eval { Slim::Player::Playlist::song( $client, $next ) };
-    # an untouched DSD track (Configuration::dsdUntouched) plays through LMS's own rule, so no engine of ours takes what this
-    # stream would hold for it: nothing of ours follows, and its filters play out at its own end
-    # (settings that cannot be read: one of ours, as before)
+    # a DSD track left untouched plays through LMS's own rule, not our engine: nothing of ours follows, so this one
+    # plays its filters out (unreadable settings: counts as ours)
     return ( 0, '' ) if ref $track && eval { Plugins::SqueezeDSP::Configuration::dsdUntouched( $client, $track->content_type ) };
     return ( 1, kind($track) );
 }
 
-# The note as the octets LMS gave the engine: a URL as a character string goes out as its UTF-8, as the command does
-# (tokenizeConvertCommand2 builds it under use bytes)
+# The note as bytes, as LMS gives the engine its command: a URL in characters goes out as UTF-8.
 sub _octets {
     my $v = shift // '';
     $v =~ s/[\r\n]//g;
@@ -197,13 +172,13 @@ sub read_note {
     return \%n;
 }
 
-# At the start of one of our streams (Upsample.pm's wrap, after LMS built the command): the whole note for its player
+# At the start of one of our streams (Upsample.pm's wrap): writes the player's whole note.
 sub streamStart {
     my ( $t, $command ) = @_;
     unless ( ours($t) ) {
         if ( ref $t eq 'HASH' && defined $t->{clientid} ) {
             delete $LAST{ $t->{clientid} };
-            # the song streamed again not through us (DSP off, a DSD source left untouched): none for it either
+            # the song streamed again not through us (DSP off, DSD left untouched): drop it here too
             my $c = eval { Slim::Player::Client::getClient( $t->{clientid} )->controller };
             _keep( $t->{clientid}, ( $c && eval { $c->songqueue } ), undef );
         }
@@ -228,8 +203,8 @@ sub streamStart {
           exact => exactLength($client) } );
 }
 
-# The engine's report on a player's last stream (engine length.go, length_<id>): what it stated and sent, and, if it held
-# for a next track, the frames of the tail it kept (tailFrames); undef without one
+# The engine's report on a player's last stream (length_<id>): what it stated and sent, and the frames of any tail it
+# kept for a next track; undef if none.
 sub lengthReport {
     my $id  = shift;
     my $dir = $Plugins::SqueezeDSP::Plugin::pluginTempDataDir;
@@ -243,11 +218,9 @@ sub lengthReport {
     return ref $j eq 'HASH' ? $j : undef;
 }
 
-# The held tail of a player's last stream, as a stream of its own, when the track it held for went (the exact contract:
-# the renderer was told that stream's length at its start, so the tail cannot join it; nothing queues it): { stages => the
-# engine's stage with --tail and every stage after it (FLAC out's flac), each an argv; command => the same for /bin/sh;
-# frames => the tail's frames; rate => at that rate }. undef: the last stream not ours, still running, or it did not hold.
-# The engine plays the tail from the residual, once; a next track that does come takes the residual instead.
+# The tail held for a next track that then went, as a stream of its own: { stages (argv each), command (for /bin/sh),
+# frames, rate }. undef if the last stream wasn't ours, still runs, or held nothing. Nothing queues it: under exact
+# length the player was told the stream's length at its start, so the tail can't join it.
 sub tail {
     my $client = shift;
     my $id = ref $client ? eval { $client->id } : $client;
@@ -265,13 +238,13 @@ sub tail {
              frames => $rep->{tailFrames}, rate => $rep->{rate} };
 }
 
-# a word for /bin/sh: single-quoted, its own single quotes as '\''
+# Quotes a word for /bin/sh.
 sub _sh {
     ( my $w = shift ) =~ s/'/'\\''/g;
     return "'$w'";
 }
 
-# A player's playlist changed: its note, if one of our streams wrote one, says again what follows the streaming song
+# On a playlist change: rewrites what follows the streaming song in the player's note, if we wrote one.
 sub playlistChanged {
     my $request = shift;
     my $client  = eval { $request->client } or return;

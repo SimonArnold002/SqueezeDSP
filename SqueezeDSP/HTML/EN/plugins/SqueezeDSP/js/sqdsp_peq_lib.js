@@ -420,17 +420,15 @@ function generateLoudnessCoefficients(listeningLevel, sampleRate = 48000) {
 
 
 // Lightweight graph management
-let currentFilterIndex = null; // null means no single filter selected
 
 
 
 
 /*---------------------------------------------------
-  SqueezeDSP fork (0.1.72.57): reading a REW / AutoEQ / Equalizer APO filter file, and a shelf's Q and Slope, shared
-  by both pages (the classic page's sqdsp_file.js and the new page)
+  Ours: reading a REW / AutoEQ / Equalizer APO filter file, a new band's values, and a shelf's Q and Slope
 -----------------------------------------------------*/
 
-// The band an Add gives each type (the classic page's AddPEQBand): its frequency, gain and Q or Slope
+// The band Add gives each type: its frequency, gain and Q or Slope
 const PEQ_BAND_DEFAULTS = {
     peak:      { Frequency: 1000,  Gain: 0, Slope: 1.41, SlopeType: 'Q' },
     lowshelf:  { Frequency: 300,   Gain: 3, Slope: 0.3,  SlopeType: 'slope' },
@@ -439,10 +437,9 @@ const PEQ_BAND_DEFAULTS = {
     highpass:  { Frequency: 20,    Gain: 0, Slope: 0.79, SlopeType: 'Q' }
 };
 
-// SqueezeDSP fork (0.1.72.77, Simon 2026-12-10: "Having the peq type twice seems on odd choice"): Add makes a peak and
-// the band's own type buttons change it. A band still holding its type's Add values (above) takes the new type's, so
-// Add then Low Shelf gives the band Add with Low Shelf picked gave before; a band with any value changed keeps its
-// values (its Q and Slope converted by each page). Call it before the band's FilterType changes; true if it took them.
+// Add makes a peak and the band's own type buttons change it. A band still holding its type's Add values takes the new
+// type's, so Add then Low Shelf gives a proper shelf; a band with any value changed keeps its values (Q and Slope are
+// converted by the page). Call it before the band's FilterType changes; true if it took them.
 function peqTakeDefaults(f, newType) {
     const was = PEQ_BAND_DEFAULTS[String(f.FilterType || 'peak').toLowerCase()], now = PEQ_BAND_DEFAULTS[newType];
     if (!was || !now) return false;
@@ -452,9 +449,9 @@ function peqTakeDefaults(f, newType) {
     return true;
 }
 
-// A shelf's Q as its slope S at a gain (dB), and back: the engine's shelf (foxPEQ CalcBiquadFilter, the RBJ cookbook)
-// takes either, alpha = sin(w)/(2Q) = sin(w)/2 * sqrt((A + 1/A)(1/S - 1) + 2), A = 10^(gain/40). Exact, so a band
-// switched between peak and shelf keeps its shape; held to the page's ranges (Q 0.1-20, Slope 0.05-1.2).
+// A shelf's Q as its slope S at a gain (dB), and back, as the engine's shelf (the RBJ cookbook) takes either:
+// alpha = sin(w)/(2Q) = sin(w)/2 * sqrt((A + 1/A)(1/S - 1) + 2), A = 10^(gain/40). Exact, so a band switched between
+// peak and shelf keeps its shape; held to the page's ranges (Q 0.1-20, Slope 0.05-1.2).
 function peqShelfQToSlope(Q, gainDb) {
     const A = Math.pow(10, Math.abs(Number(gainDb) || 0) / 40);
     const q = Math.max(0.1, Math.min(20, Number(Q) || 0.707));
@@ -470,13 +467,11 @@ function peqShelfSlopeToQ(S, gainDb) {
     return Math.round(Math.max(0.1, Math.min(20, q)) * 100) / 100;
 }
 
-// A filter file's text as { preamp, filters }: the lines "Preamp: -6.3 dB" and "Filter 1: ON PK Fc 105 Hz Gain 6.5 dB
-// Q 0.70" (REW, AutoEQ's ParametricEQ.txt; "Filter:" with no number, Equalizer APO's), read by their words, not by
-// position (the classic page read fixed positions: a line laid out otherwise was skipped or lost its frequency).
-// A shelf keeps the file's Q (the engine and the graph take Q on a shelf): the classic page turned it into Slope by a
-// straight line across the two sliders' ranges, which put AutoEQ's HD 600 bass shelf (Q 0.70) 2.4 dB off. A bandwidth
-// in octaves (BW Oct) becomes its Q. A filter that is OFF, of a type the engine has no filter for, or with no
-// frequency is left out; one with no Q or gain takes what Add gives its type. preamp: null when the file has none.
+// A filter file's text as { preamp, filters }: lines like "Preamp: -6.3 dB" and "Filter 1: ON PK Fc 105 Hz Gain 6.5 dB
+// Q 0.70" (REW, AutoEQ's ParametricEQ.txt; Equalizer APO's "Filter:" with no number), read by their words, not by
+// position. A shelf keeps the file's Q (the engine and the graph take Q on a shelf). A bandwidth in octaves (BW Oct)
+// becomes its Q. A filter that is OFF, of a type the engine has no filter for, or with no frequency is left out; one
+// with no Q or gain takes what Add gives its type. preamp: null when the file has none.
 function parseEQText(text) {
     const TYPES = { PK: 'peak', PEQ: 'peak', LS: 'lowshelf', LSC: 'lowshelf', LSQ: 'lowshelf', HS: 'highshelf', HSC: 'highshelf',
                     HSQ: 'highshelf', LP: 'lowpass', LPQ: 'lowpass', HP: 'highpass', HPQ: 'highpass' };

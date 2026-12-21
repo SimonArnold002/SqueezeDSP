@@ -29,7 +29,7 @@ function parseLine(line) {
     const name    = m[1].trim();
     const relPath = m[2].trim();
     const parts   = relPath.split('/');
-    // SqueezeDSP fork (0.1.72.57): the source shown as written ("GRAS 43AG-7"), not URL-encoded ("GRAS%2043AG-7")
+    // the source shown as written ("GRAS 43AG-7"), not URL-encoded ("GRAS%2043AG-7")
     const dec     = function (t) { try { return decodeURIComponent(t); } catch (e) { return t; } };
     const source  = parts.slice(0, -1).map(dec).join(' / ');
 
@@ -62,7 +62,7 @@ function parseLine(line) {
             .catch(err => {
                 console.error('AutoEQ: failed to load index:', err);
                 indexLoading = false;
-                // SqueezeDSP fork (0.1.72.57): each waiting caller told (null), so a page can say the list was not read
+                // tell each waiting caller (null), so a page can say the list wasn't read
                 const waiting = pendingCallbacks;
                 pendingCallbacks = [];
                 waiting.forEach(cb => cb(null));
@@ -127,11 +127,10 @@ function parseLine(line) {
     }
 
     /*
-     * SqueezeDSP fork (0.1.72.57): a headphone's folder is named for it and so are its files (AutoEQ's results, read
-     * 2026-11-20: "<name> minimum phase 48000Hz.wav", "... 44100Hz.wav", "<name> ParametricEQ.txt"), so they are
-     * fetched straight from raw.githubusercontent.com in selectBestFile's order, with no api.github.com call (60 an
-     * hour per address, unauthenticated); only when none of them is there is the folder listed through the API, as
-     * before. Resolves with { type: 'wav' | 'peq', blob } or null (nothing usable), rejects on a failed download.
+     * A headphone's best file: fetched straight from raw.githubusercontent.com by its expected names ("<name> minimum
+     * phase 48000Hz.wav", "... 44100Hz.wav", "<name> ParametricEQ.txt", in selectBestFile's order), with no
+     * api.github.com call (limited to 60 an hour per address). Only when none is there is the folder listed through the
+     * API. Resolves with { type: 'wav' | 'peq', blob } or null (nothing usable); rejects on a failed download.
      */
     function fetchBest(entry) {
         const dec   = function (t) { try { return decodeURIComponent(t); } catch (e) { return t; } };
@@ -165,14 +164,11 @@ function parseLine(line) {
         return next();
     }
 
-    /* the name an import is saved under: the headphone and its source, as Fox's handleAutoEQSelection names it */
+    /* the name an import is saved under: the headphone and its source, as Fox's handleAutoEQSelection named it */
     function fileName(entry, ext) {
         return (entry.name + '_' + entry.source).replace(/[^a-zA-Z0-9_\-]/g, '_').replace(/_+/g, '_').substring(0, 80) + '.' + ext;
     }
 
     /* Public API */
-    return { loadIndex, search, listFiles, selectBestFile, fetchBest, fileName };
+    return { loadIndex, search, fetchBest, fileName };
 })();
-
-/* (the classic page's AutoEQ UI, initAutoEQUI to handleAutoEQSelection, and importFile, went with that page, 2026-12-12: the
-   SqueezeDSP page draws its own list and imports through fetchBest; sqdsp_live.js) */

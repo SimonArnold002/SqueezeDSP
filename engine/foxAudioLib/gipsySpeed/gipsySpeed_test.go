@@ -1,107 +1,10 @@
 package gipsySpeed
 
 import (
-	"math"
 	"sync"
 	"testing"
 	"time"
 )
-
-// clock is a time the test moves.
-type clock struct{ t time.Time }
-
-func (c *clock) now() time.Time      { return c.t }
-func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
-
-func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
-
-// The fill: windows of 2 s of audio, each joining it while the reader takes everything; the first window the reader
-// holds back ends it and the figures stay those before it; later writes change nothing.
-func TestFill(t *testing.T) {
-	c := &clock{t: time.Unix(1000, 0)}
-	f := &Fill{Now: c.now}
-	began := c.t
-	for range 8 { // flat out: 0.5 s of audio every 0.1 s, each write waiting 1 ms: 4 s in two windows
-		c.add(100 * time.Millisecond)
-		f.Wrote(0.5, began, time.Millisecond)
-	}
-	if a, b, over := f.Figures(); a != 4 || !near(b, 0.8-0.008) || over {
-		t.Fatalf("flat out: audio %v busy %v over %v, want 4 s in 0.792 s, not over", a, b, over)
-	}
-	for range 4 { // the player's buffer full: each write waits 0.4 of its 0.5 s
-		c.add(500 * time.Millisecond)
-		f.Wrote(0.5, began, 400*time.Millisecond)
-	}
-	if a, b, over := f.Figures(); a != 4 || !near(b, 0.792) || !over {
-		t.Fatalf("held back: audio %v busy %v over %v, want the 4 s and 0.792 s before it, over", a, b, over)
-	}
-	c.add(10 * time.Second) // long after, a clean write: still nothing (the held window's waits now a small share)
-	f.Wrote(2, began, 0)
-	if a, _, _ := f.Figures(); a != 4 {
-		t.Fatalf("a write after the fill counted: %v", a)
-	}
-}
-
-// A wait the reader's own pauses explain (50 ms or less a window) or a small share of a window ends nothing.
-func TestFillShortWaitsDoNotEndIt(t *testing.T) {
-	c := &clock{t: time.Unix(1000, 0)}
-	f := &Fill{Now: c.now}
-	began := c.t
-	for range 4 { // 40 ms of waits in a 100 ms window: 40% of it, but under 50 ms
-		c.add(25 * time.Millisecond)
-		f.Wrote(0.5, began, 10*time.Millisecond)
-	}
-	for range 4 { // 60 ms of waits in 1 s: over 50 ms, but 6%
-		c.add(250 * time.Millisecond)
-		f.Wrote(0.5, began, 15*time.Millisecond)
-	}
-	if a, b, over := f.Figures(); a != 4 || !near(b, 1.1-0.1) || over {
-		t.Fatalf("audio %v busy %v over %v, want 4 s in 1.0 s, not over", a, b, over)
-	}
-	for range 4 { // 300 ms of 1 s: the reader holds it back
-		c.add(250 * time.Millisecond)
-		f.Wrote(0.5, began, 75*time.Millisecond)
-	}
-	if _, _, over := f.Figures(); !over {
-		t.Fatal("a window held back 30% of its time did not end the fill")
-	}
-}
-
-// A stream that ends inside a window: its part counts if clean, not if held back; nothing written, nothing counted.
-func TestFillEnd(t *testing.T) {
-	c := &clock{t: time.Unix(1000, 0)}
-	f := &Fill{Now: c.now}
-	for range 6 { // 3 s: one window and half another
-		c.add(100 * time.Millisecond)
-		f.Wrote(0.5, c.t.Add(-100*time.Millisecond), 0)
-	}
-	f.End()
-	if a, b, over := f.Figures(); a != 3 || !near(b, 0.6) || !over {
-		t.Fatalf("ended: audio %v busy %v over %v, want 3 s in 0.6 s, over", a, b, over)
-	}
-	g := &Fill{Now: c.now}
-	for range 4 {
-		c.add(100 * time.Millisecond)
-		g.Wrote(0.5, c.t.Add(-100*time.Millisecond), 0)
-	}
-	c.add(time.Second)
-	g.Wrote(0.5, c.t, 900*time.Millisecond) // the last part held back
-	g.End()
-	if a, _, _ := g.Figures(); a != 2 {
-		t.Fatalf("a held-back last part counted: %v", a)
-	}
-	h := &Fill{Now: c.now}
-	h.End()
-	if a, b, over := h.Figures(); a != 0 || b != 0 || !over {
-		t.Fatalf("nothing written: %v %v %v", a, b, over)
-	}
-	var none *Fill
-	none.Wrote(1, c.t, 0)
-	none.End()
-	if a, _, _ := none.Figures(); a != 0 {
-		t.Fatal("a nil fill counted")
-	}
-}
 
 func TestMeterFigures(t *testing.T) {
 	m := &Meter{Name: "x", Rate: 1000}
@@ -117,6 +20,55 @@ func TestMeterFigures(t *testing.T) {
 	}
 	if a, b := (&Meter{}).Figures(); a != 0 || b != 0 {
 		t.Fatalf("no rate: %v %v", a, b)
+	}
+}
+
+// Work (2026-12-16): the stages' stretches joined. One inside another, or over several told before it, counts once; a wait
+// between two not at all; a stage that only passes its input along nothing. The latest alone are kept, however long the stream.
+func TestWork(t *testing.T) {
+	w := &Work{}
+	m := &Meter{Rate: 1000, Work: w}
+	for _, s := range []struct {
+		wait, work time.Duration
+		want       float64
+		what       string
+	}{
+		{0, 5 * time.Second, 5, "one stretch"},
+		{0, 2 * time.Second, 5, "one inside it"},
+		{0, 8 * time.Second, 8, "one over both"},
+		{400 * time.Millisecond, 50 * time.Millisecond, 8.05, "one after a wait"},
+		{0, 200 * time.Millisecond, 8.2, "one over that and part of the wait"},
+		{0, 0, 8.2, "no work"},
+	} {
+		time.Sleep(s.wait)
+		m.Add(1, s.work)
+		if got := w.Seconds(); got < s.want-0.001 || got > s.want+0.1 {
+			t.Fatalf("%s: %.3f s worked, want %v", s.what, got, s.want)
+		}
+	}
+	for range 1000 {
+		time.Sleep(time.Microsecond)
+		m.Add(1, time.Nanosecond)
+	}
+	if n := len(w.spans); n < 200 || n > 257 {
+		t.Fatalf("%d stretches kept after a thousand more, want the last 257 at most", n)
+	}
+	// one stretch over more than the kept ones (review 2026-12-20): the time let go of counts once, never twice, so the
+	// time worked is never more than the time that has passed
+	w2 := &Work{}
+	t0 := time.Now()
+	for range 300 {
+		time.Sleep(2 * time.Millisecond)
+		w2.did(time.Millisecond)
+	}
+	w2.did(time.Since(t0))
+	if got, passed := w2.Seconds(), time.Since(t0).Seconds(); got > passed+0.001 || got < passed*0.8 {
+		t.Fatalf("a stretch over 300 shorter ones: %.3f s worked in %.3f s", got, passed)
+	}
+	var none *Work
+	none.did(time.Second)
+	if none.Seconds() != 0 {
+		t.Fatal("a nil Work counted")
 	}
 }
 

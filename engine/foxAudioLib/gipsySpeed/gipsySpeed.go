@@ -3,18 +3,15 @@
 //
 // SqueezeDSP fork: the engine's own speed for the SqueezeDSP page.
 //
-// Fill: how fast the engine runs flat out, measured at a stream's start while the reader (LMS, and so the player)
-// takes everything it writes, until the player's buffer is full. Exact by construction: the audio written over the
-// time taken, nothing estimated. Nothing else is: once the reader paces the stream the stages before the output work
-// while its writes wait, and the engine's stages, each on its own goroutine, also wait on each other and for a core,
-// which no stage's own working time shows (ledger THE PAGE'S SPEED WAS PER CPU-SECOND: M3, DSD64 with a 1 s FIR,
-// 3.97x flat out, the slowest stage's own time 5.43x; over the fill 3.78-4.05x). Since 0.1.72.46 the engine also runs
-// flat out while it plays, in runs (runs.go: Lead, Runs), so the fill is a stream's first run's figure, no longer its
-// only one.
+// Work: the engine's speed is the audio it made over the time some stage was at work. It waits for its input, which LMS
+// hands over only as the player needs it, and for the player to take its output, and neither wait is its own. Timing
+// its output, as it did before (the fill at a stream's start, the runs while it played), counted the wait for a stream
+// as the engine's (ledger THE SPEED COUNTS THE WAIT FOR THE STREAM).
 //
 // Meter: each stage (the decoder, the upsampler, each channel's convolver, the merger, the encoder) counts the audio it
-// hands on and the time of its own arithmetic, its waits left out. Their slowest names the busiest stage; its figure
-// is an upper bound on the engine's speed, not the speed.
+// hands on and the time of its own arithmetic, its waits left out, and tells that time to the engine's Work. Their
+// slowest names the busiest stage; its own figure is an upper bound on the engine's speed, not the speed, as the stages
+// work at once on several cores (ledger THE PAGE'S SPEED WAS PER CPU-SECOND).
 package gipsySpeed
 
 import (
@@ -22,90 +19,6 @@ import (
 	"sync/atomic"
 	"time"
 )
-
-const (
-	FillWindow   = 2.0                   // seconds of audio a window of the fill holds
-	fillWaitFrac = 0.25                  // a window whose writes waited for the reader more than this share of its time
-	fillWaitMin  = 50 * time.Millisecond // and more than this (LMS's own pauses are shorter) ends the fill
-)
-
-// Fill measures a stream's rate while nothing holds it back, window by window of FillWindow seconds of audio written.
-// A window in which the writes waited for the reader more than a quarter of its time ends the fill: the figures stay
-// those of the windows before it, as from then on the reader paces the stream. Safe to read while it is written.
-type Fill struct {
-	Now func() time.Time // the clock; nil: time.Now
-
-	mu          sync.Mutex
-	begun, over bool
-	winStart    time.Time
-	winAudio    float64
-	winWait     time.Duration
-	audio, busy float64 // the clean windows: audio written, and their time less the waits
-}
-
-func (f *Fill) now() time.Time {
-	if f.Now != nil {
-		return f.Now()
-	}
-	return time.Now()
-}
-
-// Wrote counts one write: the seconds of audio it carried, when the work that made it began (the first write's begins
-// the clock) and how long the write waited for the reader.
-func (f *Fill) Wrote(audio float64, began time.Time, wait time.Duration) {
-	if f == nil {
-		return
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.over {
-		return
-	}
-	if !f.begun {
-		f.begun, f.winStart = true, began
-	}
-	f.winAudio += audio
-	f.winWait += wait
-	if f.winAudio >= FillWindow {
-		f.closeWindow()
-	}
-}
-
-// closeWindow ends the window now: clean, it joins the fill; held back by the reader, the fill is over.
-func (f *Fill) closeWindow() {
-	end := f.now()
-	span := end.Sub(f.winStart)
-	if f.winWait > fillWaitMin && float64(f.winWait) > fillWaitFrac*float64(span) {
-		f.over = true
-		return
-	}
-	f.audio += f.winAudio
-	f.busy += (span - f.winWait).Seconds()
-	f.winStart, f.winAudio, f.winWait = end, 0, 0
-}
-
-// End: the stream is over; a part window counts if it was clean.
-func (f *Fill) End() {
-	if f == nil {
-		return
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.begun && !f.over && f.winAudio > 0 {
-		f.closeWindow()
-	}
-	f.over = true
-}
-
-// Figures: the fill's audio (seconds) and its time with the waits left out; over once it can grow no more.
-func (f *Fill) Figures() (audio, busy float64, over bool) {
-	if f == nil {
-		return 0, 0, false
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.audio, f.busy, f.over
-}
 
 // Meter is one stage's count: the frames it has handed on, at Rate frames a second, and the time it worked on
 // them. Safe to read from another goroutine while the stage runs. A nil *Meter counts nothing, so a stage
@@ -115,16 +28,66 @@ type Meter struct {
 	Rate   int
 	frames atomic.Int64
 	busy   atomic.Int64 // ns
+	Work   *Work        // the engine's, which its own joins; nil: none
 }
 
-// Add counts frames handed on and d of work. A stage that only passes its input along adds its frames with no
-// work: it has counted, and it is never the slowest.
+// Add counts frames handed on and d of work, which joins Work. A stage that only passes its input along adds its
+// frames with no work: it has counted, and it is never the slowest.
 func (m *Meter) Add(frames int, d time.Duration) {
 	if m == nil {
 		return
 	}
 	m.frames.Add(int64(frames))
 	m.busy.Add(int64(d))
+	m.Work.did(d)
+}
+
+// Work is the time the engine works: its stages' stretches of work (Meter.Add) joined, so two at work at once count once
+// and the time none works, the wait for a stream's next bytes or for the player, not at all. A nil *Work counts nothing.
+type Work struct {
+	mu    sync.Mutex
+	spans [][2]time.Time // the latest stretches, apart from each other: one told later can cover them
+	busy  time.Duration
+	// floor: where the newest stretch let go of ended. Its time, and every older one's, is in busy already, so a stretch
+	// told later counts only from here (review 2026-12-20: one reaching back over stretches let go of counted them twice)
+	floor time.Time
+}
+
+// did: a stretch of work of d, over now.
+func (w *Work) did(d time.Duration) {
+	if w == nil || d <= 0 {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	to := time.Now()
+	from := to.Add(-d)
+	if from.Before(w.floor) {
+		from = w.floor
+	}
+	n := len(w.spans)
+	for ; n > 0 && w.spans[n-1][1].After(from); n-- {
+		w.busy -= w.spans[n-1][1].Sub(w.spans[n-1][0])
+		if w.spans[n-1][0].Before(from) {
+			from = w.spans[n-1][0]
+		}
+	}
+	keep := max(0, n-256)
+	if keep > 0 {
+		w.floor = w.spans[keep-1][1]
+	}
+	w.spans = append(w.spans[keep:n], [2]time.Time{from, to})
+	w.busy += to.Sub(from)
+}
+
+// Seconds: the time worked so far.
+func (w *Work) Seconds() float64 {
+	if w == nil {
+		return 0
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.busy.Seconds()
 }
 
 // Figures: the audio handed on (seconds) and the time worked (seconds).

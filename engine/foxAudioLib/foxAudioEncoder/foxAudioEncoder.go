@@ -57,12 +57,10 @@ type AudioEncoder struct {
 	// this one's state, so DSF closes held (gipsyDSDEncoder CloseHeld) instead of flushing
 	EndHold func() bool
 
-	// Meter (SqueezeDSP fork): the encoding's own time, for the engine's busiest stage (gipsySpeed); the writes to stdout,
-	// which wait for the reader (LMS, and so the player), left out. Fill: the engine's speed, the audio written to stdout
-	// and the time taken while the reader takes everything (gipsySpeed.Fill). Neither with the adapter: its EncodeData
+	// Meter (SqueezeDSP fork): the encoding's own time, for the engine's speed and its busiest stage (gipsySpeed); the
+	// writes to stdout, which wait for the reader (LMS, and so the player), left out. Not with the adapter: its EncodeData
 	// feeds an encoder process and waits on it, so the engine reports no speed then.
 	Meter *gipsySpeed.Meter
-	Fill  *gipsySpeed.Fill
 	// Out (SqueezeDSP fork, 0.1.72.46): where the writes to stdout go when set, the engine's lead (gipsySpeed.Lead)
 	Out io.Writer
 }
@@ -184,7 +182,7 @@ func (myEncoder *AudioEncoder) Initialise() error {
 		myEncoder.Encoder = adapter
 		myEncoder.adapterEncoder = adapter
 
-		myEncoder.debug(fmt.Sprintf(packageName + ":" + functionName + "  " + myEncoder.Type + " Output..."))
+		myEncoder.debug(packageName + ":" + functionName + "  " + myEncoder.Type + " Output...")
 	default:
 		// use WAV
 		myEncoder.Encoder = &foxWavEncoder.FoxEncoder{
@@ -221,12 +219,7 @@ func (myEncoder *AudioEncoder) EncodeData(buffer [][]float64) error {
 	}
 	myEncoder.Peak = myEncoder.Encoder.GetPeak()
 	myEncoder.NumSamples += int64(len(buffer[0]))
-	w0 := time.Now()
-	err = myEncoder.writeData(encodedData)
-	if myEncoder.Filename == "" && myEncoder.adapterEncoder == nil && myEncoder.SampleRate > 0 {
-		myEncoder.Fill.Wrote(float64(len(buffer[0]))/float64(myEncoder.SampleRate), t0, time.Since(w0))
-	}
-	return err
+	return myEncoder.writeData(encodedData)
 }
 
 // Wraps the encoder into a channel based function that takes a stream of bytes, throttleInputChannel as duration and a wait group
@@ -239,7 +232,6 @@ func (myEncoder *AudioEncoder) EncodeData(buffer [][]float64) error {
 func (myEncoder *AudioEncoder) EncodeSamplesChannel(
 	samplesChannel <-chan [][]float64) error {
 	const functionName = "EncodeSamplesChannel"
-	defer myEncoder.Fill.End() // a stream that ends inside the fill: its last part counts
 	var totalSamples int64
 	totalSamples = 0
 	targetSamples := 0
@@ -275,7 +267,7 @@ func (myEncoder *AudioEncoder) EncodeSamplesChannel(
 
 			err := myEncoder.EncodeData(batch)
 			if err != nil {
-				myEncoder.debug(fmt.Sprintf(packageName + ":" + functionName + " Error with Encoder " + err.Error()))
+				myEncoder.debug(packageName + ":" + functionName + " Error with Encoder " + err.Error())
 				return fmt.Errorf("%s:%s: %w", packageName, functionName, err)
 			}
 			totalSamples += int64(len(batch[0]))
@@ -288,7 +280,7 @@ func (myEncoder *AudioEncoder) EncodeSamplesChannel(
 	if len(buffer[0]) > 0 {
 		err := myEncoder.EncodeData(buffer)
 		if err != nil {
-			myEncoder.debug(fmt.Sprintf(packageName + ":" + functionName + " Error with final flush of Encoder " + err.Error()))
+			myEncoder.debug(packageName + ":" + functionName + " Error with final flush of Encoder " + err.Error())
 			return fmt.Errorf("%s:%s: %w", packageName, functionName, err)
 		}
 		totalSamples += int64(len(buffer[0]))

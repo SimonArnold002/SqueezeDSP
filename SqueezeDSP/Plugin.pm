@@ -17,7 +17,9 @@ package Plugins::SqueezeDSP::Plugin;
 			stream's command on every OS, the source as SqueezeDSP takes it in), the playing track's until LMS moves to
 			the next; a saved change re-opens every source at once (a track that cannot seek restarts from 0:00); an
 			imported filter file leaves the Preamp at 0; a mono track lists no Balance, Width or Crossfeed, and Balance on
-			a mono track no longer stops the engine; a missing settings or log file is logged once.
+			a mono track no longer stops the engine; a missing settings or log file is logged once. The processing
+			speed is the engine's own time worked (a stream's waits no longer count), shown only while playing, with
+			Buffering, Paused and Not playing; AAC stored at 24 kHz or under (TIDAL) no longer plays at half speed.
 	0.1.72.78	Fork: UI refresh for desktop and landscape (the sections down the left, the chosen one beside them, grey
 			cards), portrait views laid out on their own (Clipping first, DSP Engine in its own card), a Debug tab;
 			the classic interface removed: the SqueezeDSP page is the only one.
@@ -387,8 +389,6 @@ sub initPlugin {
         'description'  => $thisapp 
     });
     $prefs = preferences('plugin.' . $thistag);
-    # ONE interface since 2026-12-12 (Simon: "we were no longer supporting classic view ... We are using our view only"):
-    # the 'interface' pref (classic or new, 0.1.72.57) is no longer read; a pref file that has it keeps it, unused
 
     # Initialize directories
     my $appdata = Slim::Utils::Prefs::dir();
@@ -414,10 +414,8 @@ sub initPlugin {
 
     Plugins::SqueezeDSP::Utils::debug("plugin " . $revision . " enabled");
 
-    # Upsample picks each track's target at stream start through a wrap of LMS's command
-    # builder (Upsample.pm), so it goes in before any player's rules are written. Without it,
-    # no player gets upsample rules. The engine resamples (0.1.72.37), so ffmpeg and its soxr
-    # matter only to the DSD ffmpeg decodes (a DFF).
+    # Upsample picks each track's target at stream start through a wrap of LMS's command builder (Upsample.pm), so it
+    # goes in before any player's rules are written. Without it, no player gets upsample rules.
     if ( Plugins::SqueezeDSP::Upsample::install() ) {
         my $ff = Plugins::SqueezeDSP::Upsample::ffmpegPath();
         my $msg = $ff ? ( Plugins::SqueezeDSP::Upsample::soxr() ? "ffmpeg $ff has soxr: a DFF reaches its rate through it"
@@ -425,11 +423,10 @@ sub initPlugin {
                       : "no ffmpeg found: a DFF is decoded by DSDPlayer's dsdplay or LMS's sox";
         Plugins::SqueezeDSP::Utils::debug("upsampling available (the engine resamples); $msg");
         Plugins::SqueezeDSP::Utils::debug("each stream's header states its length (the engine's --insamples where the count is known, else --wavlength)");
-        # the engine's gapless note per player, written at each of our streams' start (the wrap) and kept up with the
-        # playlist (Gapless.pm)
+        # the engine's gapless note per player, written at each of our streams' start and kept up with the playlist
         Plugins::SqueezeDSP::Gapless::install();
-        # LMS 9.2's now playing: what each of our streams sends the player, from the command the wrap saw, in place of
-        # LMS's guess (NowPlaying.pm; earlier LMS never asks)
+        # LMS 9.2's now playing: what each of our streams really sends the player, in place of LMS's guess
+        # (NowPlaying.pm; earlier LMS never asks)
         Plugins::SqueezeDSP::NowPlaying::install();
     } else {
         $log->warn("LMS has no tokenizeConvertCommand2 to wrap: upsampling unavailable");
@@ -447,9 +444,9 @@ sub initPlugin {
     Slim::Control::Request::addDispatch([$thistag . '.clearlog'], [1, 1, 0, \&Plugins::SqueezeDSP::UI_Functions::clearlogCommand]);
 
 	Slim::Control::Request::addDispatch([$thistag . '.trackgain'], [1, 1, 1, \&Plugins::SqueezeDSP::Utils::_trackGainQuery]);
-    # the SqueezeDSP page's signal path and processing speed (Status.pm), polled while it is open
+    # the SqueezeDSP page's signal path and processing speed (Status.pm), polled while it's open
     Slim::Control::Request::addDispatch([$thistag . '.status'], [1, 1, 0, \&Plugins::SqueezeDSP::Status::statusQuery]);
-    # the engine's debug log, for every player: read it, or set it with set:1 / set:0 (Binary.pm, the engine's config)
+    # the engine's debug log, for every player: read it, or set it with set:1 / set:0
     Slim::Control::Request::addDispatch([$thistag . '.debuglog'], [0, 1, 1, \&debuglogCommand]);
 
 
@@ -458,48 +455,30 @@ sub initPlugin {
     Plugins::SqueezeDSP::Binary::setup_binary($class);
     Plugins::SqueezeDSP::Binary::housekeeping();
 
-    # LMS's native rules are left alone: a player with DSP off must play exactly as if
-    # this plugin were not installed. Our rules win per player through the model slot
-    # and the player's format list instead (Configuration::applyFormatOrder), which
-    # also leaves the server's prioritizeNative nothing to move ahead of them.
+    # LMS's native rules are left alone: a player with DSP off must play exactly as if this plugin weren't installed.
+    # Our rules win per player through the model slot and the player's format list instead
+    # (Configuration::applyFormatOrder), which also leaves the server's prioritizeNative nothing to move ahead of them.
 
     # Event subscription
 	Slim::Control::Request::subscribe(\&clientEventNew, [['client'],['new']]);
 	Slim::Control::Request::subscribe(\&clientEventReconnect, [['client'],['reconnect']]);
 	Slim::Control::Request::subscribe(\&syncEvent, [['sync']]);
-	# a player's Bitrate Limiting (LMS's player settings, Audio) decides whether its stream is MP3 at that limit
-	# (Configuration::reducedOutput): its rules and list follow a change at once. A client pref's change handler
-	# gets the client third (Prefs/Base.pm set, Prefs/Client.pm _obj).
+	# a player's Bitrate Limiting decides whether its stream is MP3 at that limit: its rules and format list follow a
+	# change at once. A client pref's change handler gets the client third.
 	preferences('server')->setChange( \&bitrateChange, 'maxBitrate' );
 
 }
 
-# The SqueezeDSP page in Material: ONE entry, in the 'allplayers' section, opening the page inline
-# (iframe; a weblink tears off a separate window) for the player it was picked from. Material
-# shows an 'allplayers' action in each player's menu (Manage players, player settings), in the
-# main menu's player list, and as a Home tile, with $ID replaced by that player's id or the
-# current one (customactions.js getCustomActions and doReplacements, the same in 6.4.9 to 6.4.12,
-# run in JavaScriptCore 2026-10-24). So 'pinned' is not registered as well: that would be a
-# second Home tile. registerCustomAction pushes and never de-dupes, so this runs once per server
-# run, and it is reached through ->can, so a server without Material simply has no entry.
-# This address serves the SqueezeDSP page (handleWebIndex; the classic page removed 2026-12-12).
-# LOCKED, so it is in the player menus only (Simon 2026-11-27: "they should not show in context menus ...
-# I still want them to show under players as they do now"). Material adds 'allplayers' to every section outside
-# NO_ALL_PLAYER_ACTIONS, so an unlocked entry also showed in the menu of every streaming or app album, artist and track
-# and on an app page's toolbar (browse-resp.js; its ignoreAllPlayerActions drops only a LOCKED entry). A locked entry
-# is skipped unless the caller asks for locked ones, and only the player menus do (Manage players, player settings, the
-# main menu's player list), with unlockAll: true unless Material's settings password is set and not entered. Home asks
-# for none either, so a new browser gets no tile; one already in a browser's Home list stays until unpinned. Material
-# 6.5.0 lets no plugin add a Home tile ('pinned' is read from customactions.json only, af84375db). Run in
-# JavaScriptCore against 6.5.0's own code from the rig, 2026-11-27.
-# EVERY ROUTE ON THE EXTRAS ADDRESS (0.1.72.77; Simon 2026-12-10: "revert our views to be the the same as the Extras view I
-# will deal with the refresh", asked: Material's switch, as Extras): Material types a framed page by its address
-# (iframe-dialog.js 841-853, 6.5.1); 'plugins/...?player=' is 'extras', as Material's Extras list, pinned Extras tiles and
-# LMS's own skins open it: Material's own player switch in the title (760), whose pick reloads the page for that player
-# (setPlayer 1156-1177), the frame hidden until loaded and Material's colours copied (no white flash; /squeezedsp, to
-# 0.1.72.76, was 'other': a #ddd frame shown empty, style.css 3350). The page draws no player chooser of its own there
-# (sqdsp_live.js materialExtras). Its title is Extras' own, "<name> \x{2022} <player>"
-# (customactions.js 223-227: the dialog's title; the menu label left as is). handleWebIndex serves the page here.
+# The SqueezeDSP page in Material: one entry in the 'allplayers' section, opening the page inside Material for the
+# player it was picked from. Material shows an 'allplayers' action in each player's menu, the main menu's player list
+# and as a Home tile, with $ID replaced by that player's id.
+# - Registered once per server run (registerCustomAction never de-dupes), through ->can, so a server without Material
+#   simply has no entry; not 'pinned' too, which would be a second Home tile.
+# - LOCKED, so it shows in the player menus only: an unlocked entry also showed in the menu of every streaming album,
+#   artist and track. Home asks for no locked entries, so a new browser gets no tile.
+# - On the Extras address ('plugins/...?player='), so Material treats the page as Extras: its own player switch in the
+#   title reloads the page for the chosen player, and the frame stays hidden until loaded (no white flash). The page
+#   then draws no player chooser of its own. handleWebIndex serves the page here.
 my $materialDone;
 sub postinitPlugin {
     return if $materialDone;
@@ -507,8 +486,7 @@ sub postinitPlugin {
     return unless $register;
     $materialDone = 1;
     my $ok = eval {
-        # the short name (Simon 2026-12-10: "The name of plugin on mobile causes the players to go off screen ... display it
-        # purely as SqueezeDSP"); LMS's plugin list keeps PLUGIN_SQUEEZEDSP_DISPLAYNAME
+        # the short name, so the players don't go off a phone's screen; LMS's plugin list keeps the display name
         my $name = Slim::Utils::Strings::string('PLUGIN_SQUEEZEDSP_SHORTNAME');
         $register->( 'allplayers', {
             title   => $name,
@@ -522,7 +500,7 @@ sub postinitPlugin {
     $log->warn("could not register the SqueezeDSP page with Material: $@") unless $ok;
 }
 
-# LMS calls a plugin's shutdownPlugin (Slim::Utils::PluginManager shutdownPlugins); Fox's `shutdown` it never called
+# LMS calls a plugin's shutdownPlugin; Fox's `shutdown` was never called
 sub shutdownPlugin {
     Plugins::SqueezeDSP::Gapless::uninstall();
 }
@@ -565,16 +543,14 @@ sub webPages {
     my $class = shift;
     if (Slim::Utils::PluginManager->isEnabled("Plugins::SqueezeDSP::Plugin")) {
         Slim::Web::Pages->addPageFunction("plugins/SqueezeDSP/index.html", \&handleWebIndex);
-        # the filter guide (0.1.72.61): LMS serves a plugin's .css and .js as files, but an .html page only through a
-        # page function (Slim::Web::HTTP: text/html is never static content), so without this both pages' links 404
+        # the filter guide: LMS serves a plugin's .css and .js as files, but an .html page only through a page function,
+        # so without this the guide's links 404
         Slim::Web::Pages->addPageFunction("plugins/SqueezeDSP/filters.html", \&handleFilterGuide);
-        # Extras' list names it from this key (Material's Extras, LMS's own skins' plugin links): the short name, as the
-        # player menu's entry (Simon 2026-12-10: "On Extras page it still shows the longer name for SDP that we changed");
-        # LMS's plugin list keeps PLUGIN_SQUEEZEDSP_DISPLAYNAME (install.xml)
+        # Extras' list names it from this key: the short name, as the player menu's entry (LMS's plugin list keeps the
+        # display name)
         Slim::Web::Pages->addPageLinks("plugins", { 'PLUGIN_SQUEEZEDSP_SHORTNAME' => 'plugins/SqueezeDSP/index.html' });
-        # the SqueezeDSP page, a raw handler at /squeezedsp (Page.pm); its version handed in here, and the engine's log
-        # path as a reference (/squeezedsp/log reads it at each request: set in initPlugin), and the temp folder's
-        # (/squeezedsp/bench writes there, 0.1.72.46)
+        # the SqueezeDSP page, a raw handler at /squeezedsp (Page.pm): the version, the engine's log path (read by
+        # /squeezedsp/log at each request) and the temp folder (where /squeezedsp/bench writes)
         Plugins::SqueezeDSP::Page->init( $revision, \$logfile, \$pluginTempDataDir );
     } else {
         Slim::Web::Pages->addPageLinks("plugins", { 'PLUGIN_SQUEEZEDSP_SHORTNAME' => undef, $class->getDisplayName => undef });
@@ -583,8 +559,8 @@ sub webPages {
 }
 
 
-# squeezedsp.debuglog: the engine's debug log (Simon 2026-11-20: a switch on the pages, where it was a hand edit of
-# Bin/SqueezeDSP_config.json), and set:1 / set:0 to change it; the engine reads it at each stream's start
+# squeezedsp.debuglog: the engine's debug log, for every player; set:1 / set:0 changes it. The engine reads it at each
+# stream's start.
 sub debuglogCommand {
     my $request = shift;
     if ( $request->isNotQuery( [ [ $thistag . '.debuglog' ] ] ) ) {
@@ -603,10 +579,8 @@ sub debuglogCommand {
     $request->setStatusDone();
 }
 
-# the SqueezeDSP page itself at this address, the document /squeezedsp serves (since 0.1.72.77: Material's player menu
-# and its Extras both open here, postinitPlugin; a hop to /squeezedsp would be a second load in Material's dialog and a
-# Back step), and for the plugin manager's Settings link and LMS's own skins' Plugins link. The classic page that was
-# here (a template) was removed 2026-12-12 (Simon: "We are using our view only")
+# The SqueezeDSP page at this address: Material's player menu and its Extras open here, as do the plugin manager's
+# Settings link and LMS's own skins' Plugins link.
 sub handleWebIndex {
     my ( $client, $params, undef, undef, $response ) = @_;
     my $body = Plugins::SqueezeDSP::Page::body();
@@ -617,8 +591,8 @@ sub handleWebIndex {
     return \$body;
 }
 
-# the filter guide: its file's bytes as they are on disk, no template pass (nothing in it is read as a template, its
-# characters are never re-encoded); a player is not needed. Unreadable or empty: LMS's own 404 page, with its code.
+# The filter guide: its file's bytes as they are on disk (no template pass, nothing re-encoded); needs no player.
+# Unreadable or empty: LMS's own 404 page.
 sub handleFilterGuide {
     my ( $client, $params, undef, undef, $response ) = @_;
     my $path = catfile( Slim::Utils::PluginManager->allPlugins->{$thisapp}->{'basedir'},

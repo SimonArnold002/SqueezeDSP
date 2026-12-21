@@ -1,7 +1,5 @@
 /*-------------------------------
-Fox's response plotter for the PEQ graph (the SqueezeDSP page draws with it: sqdsp_live.js). The classic page's graph
-controls that called it (applyThemeClass, updateFilterGraphFromControl, initializePEQGraph, updatePEQGraph, shouldShowGraph,
-updateGraphVisibility) went with that page (0.1.72.78).
+Fox's response plotter for the PEQ graph (drawn by sqdsp_live.js).
 -------------------------------*/
 
 // Frequency Response Plotter for FoxPEQ filters - Fixed label sizing and improved legend

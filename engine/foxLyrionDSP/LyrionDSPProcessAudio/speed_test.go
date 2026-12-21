@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -27,8 +28,6 @@ type speedFile struct {
 	Pid         int
 	Stage       string
 	Audio, Busy float64
-	Over        bool
-	Runs        int
 	Stages      []stageTime
 }
 
@@ -46,15 +45,15 @@ func readSpeed(t *testing.T, path string) (speedFile, bool) {
 }
 
 // The speed file (Status.pm reads it) while the engine runs: written at once with the pid alone (a server with no /proc
-// knows the engine runs by its age), then each period with the busiest stage, the latest figures, whether the fill is
-// over and the runs measured once there are any (ok); written whole (no temporary file left behind).
+// knows the engine runs by its age), then each period with the busiest stage and the latest figures once there are any
+// (ok), and nothing else; written whole (no temporary file left behind).
 func TestReportSpeedTo(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "speed_aa_bb.json")
 	var n atomic.Int64
 	stop := reportSpeedTo(path, func() (speedFigures, bool) {
 		k := n.Add(1)
-		return speedFigures{"convolver 2", float64(k), 0.5 * float64(k), k > 4, int(k)}, k > 2
+		return speedFigures{"convolver 2", float64(k), 0.5 * float64(k)}, k > 2
 	}, nil, 10*time.Millisecond)
 	defer stop()
 	if got, ok := readSpeed(t, path); !ok || got.Pid != os.Getpid() || got.Stage != "" || got.Audio != 0 {
@@ -65,9 +64,19 @@ func TestReportSpeedTo(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	got, ok := readSpeed(t, path)
-	if !ok || got.Pid != os.Getpid() || got.Stage != "convolver 2" || got.Audio < 5 || got.Busy != 0.5*got.Audio || !got.Over ||
-		got.Runs != int(got.Audio) {
+	if !ok || got.Pid != os.Getpid() || got.Stage != "convolver 2" || got.Audio < 5 || got.Busy != 0.5*got.Audio {
 		t.Fatalf("while running the file holds %+v (ok %v), want this pid, the stage and figures from a later period", got, ok)
+	}
+	var keys []string
+	if b, err := os.ReadFile(path); err == nil {
+		var raw map[string]any
+		json.Unmarshal(b, &raw)
+		for k := range raw {
+			keys = append(keys, k)
+		}
+	}
+	if sort.Strings(keys); fmt.Sprint(keys) != "[audio busy pid stage]" {
+		t.Fatalf("the file holds %v, want the pid, the stage and the figures alone", keys)
 	}
 	if ents, _ := os.ReadDir(dir); len(ents) != 1 {
 		t.Fatalf("%d files in the folder, want the speed file alone", len(ents))
@@ -78,13 +87,13 @@ func TestReportSpeedTo(t *testing.T) {
 func TestReportSpeedToWritesAtStop(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "speed_aa_bb.json")
 	var ready atomic.Bool
-	stop := reportSpeedTo(path, func() (speedFigures, bool) { return speedFigures{"encoder", 42, 7, true, 3}, ready.Load() }, nil, time.Hour)
+	stop := reportSpeedTo(path, func() (speedFigures, bool) { return speedFigures{"encoder", 42, 7}, ready.Load() }, nil, time.Hour)
 	if got, ok := readSpeed(t, path); !ok || got.Audio != 0 || got.Stage != "" {
 		t.Fatalf("at once the file holds %+v (ok %v), want the pid alone", got, ok)
 	}
 	ready.Store(true)
 	stop()
-	if got, ok := readSpeed(t, path); !ok || got.Audio != 42 || got.Busy != 7 || got.Pid != os.Getpid() || got.Stage != "encoder" || !got.Over || got.Runs != 3 {
+	if got, ok := readSpeed(t, path); !ok || got.Audio != 42 || got.Busy != 7 || got.Pid != os.Getpid() || got.Stage != "encoder" {
 		t.Fatalf("after stop the file holds %+v (ok %v), want the last figures", got, ok)
 	}
 }
@@ -120,8 +129,10 @@ func TestAttachMeters(t *testing.T) {
 		ap.mergeMeter != ms[4] || ap.Encoder.Meter != ms[5] {
 		t.Fatal("a stage does not hold the meter reported for it")
 	}
-	if ap.Encoder.Fill == nil {
-		t.Fatal("the encoder has no fill: the engine would report no speed")
+	for i, m := range ms {
+		if m.Work == nil || m.Work != ap.work {
+			t.Fatalf("meter %d is not in the engine's work: its time would be in no speed", i)
+		}
 	}
 	// bypass: no convolvers, no merger
 	ap.Convolvers[0].Meter, ap.Convolvers[1].Meter = nil, nil
@@ -270,79 +281,38 @@ func TestStageMetersLeaveOutWaits(t *testing.T) {
 	}
 }
 
-// reportSpeed (the engine's report): the fill's figures and whether it is over, and the busiest stage's name.
+// reportSpeed (the engine's report): the audio the encoder took over the time the stages worked, joined, the last speedKeep
+// of audio's, a wait for more in no figure (2026-12-16; Simon: Qobuz "extremely slow ... compared to same rate local
+// file"); and the busiest stage's name. The end line: the whole stream's.
 func TestReportSpeed(t *testing.T) {
 	dir := t.TempDir()
-	ap := &AudioProcessor{AppSettings: &LyrionDSPSettings.AppSettings{TempDataFolder: dir},
-		Args: &LyrionDSPSettings.Arguments{CleanClientID: "aa_bb"}, Encoder: &foxAudioEncoder.AudioEncoder{Fill: &gipsySpeed.Fill{}}}
-	fast, slow := &gipsySpeed.Meter{Name: "decoder", Rate: 1000}, &gipsySpeed.Meter{Name: "convolver 2", Rate: 1000}
+	work := &gipsySpeed.Work{}
+	fast, slow := &gipsySpeed.Meter{Name: "decoder", Rate: 1000, Work: work}, &gipsySpeed.Meter{Name: "convolver 2", Rate: 1000, Work: work}
+	ap := &AudioProcessor{AppSettings: &LyrionDSPSettings.AppSettings{TempDataFolder: dir}, work: work,
+		Args: &LyrionDSPSettings.Arguments{CleanClientID: "aa_bb"}, Encoder: &foxAudioEncoder.AudioEncoder{Meter: slow}}
+	if rs := ap.Speed(); rs != "" {
+		t.Fatalf("nothing played: the end line's speed %q", rs)
+	}
 	fast.Add(4000, 10*time.Millisecond)
 	slow.Add(4000, time.Second)
-	ap.Encoder.Fill.Wrote(4, time.Now().Add(-2*time.Second), 0) // one window: 4 s of audio in about 2 s
-	ap.Encoder.Fill.End()
-	ap.reportSpeed([]*gipsySpeed.Meter{fast, slow})()
+	stop := ap.reportSpeed([]*gipsySpeed.Meter{fast, slow})
 	got, ok := readSpeed(t, filepath.Join(dir, "speed_aa_bb.json"))
-	if !ok || got.Stage != "convolver 2" || got.Audio != 4 || got.Busy < 1.9 || got.Busy > 3 || !got.Over || got.Pid != os.Getpid() {
-		t.Fatalf("the report holds %+v (ok %v), want the fill (4 s in about 2 s, over) and the busiest stage", got, ok)
+	if !ok || got.Stage != "convolver 2" || got.Audio != 4 || got.Busy < 1 || got.Busy > 1.1 || got.Pid != os.Getpid() {
+		t.Fatalf("the report holds %+v (ok %v), want 4 s in the 1 s worked and the busiest stage", got, ok)
 	}
 	// (SqueezeDSP fork) and each stage's own time, ms of work a second of audio, the route's order (Status.pm's stage_ms)
 	if fmt.Sprint(got.Stages) != "[{decoder 2.5} {convolver 2 250}]" {
 		t.Fatalf("the stages' own times %v, want decoder 2.5 ms and convolver 2 250 ms a second of audio", got.Stages)
 	}
-	// (0.1.72.46) once the runs have a figure it is the speed: one run, 2 s of audio in 0.25 s
-	ap.runs = &gipsySpeed.Runs{}
-	ap.runs.Hold()
-	ap.runs.Free()
-	t0 := time.Now()
-	for i := range 5 {
-		ap.runs.In(0.5, t0.Add(time.Duration(i)*62500*time.Microsecond))
+	time.Sleep(300 * time.Millisecond) // the wait for more: in no figure
+	slow.Add(12000, 100*time.Millisecond)
+	stop()
+	if got, ok = readSpeed(t, filepath.Join(dir, "speed_aa_bb.json")); !ok || got.Audio != 12 || got.Busy < 0.1 || got.Busy > 0.2 {
+		t.Fatalf("the next report holds %+v (ok %v), want the last 12 s alone, in the 0.1 s worked", got, ok)
 	}
-	ap.runs.Hold()
-	ap.reportSpeed([]*gipsySpeed.Meter{fast, slow})()
-	got, ok = readSpeed(t, filepath.Join(dir, "speed_aa_bb.json"))
-	if !ok || got.Audio != 2 || got.Busy != 0.25 || got.Runs != 1 || !got.Over || got.Stage != "convolver 2" {
-		t.Fatalf("with a run the report holds %+v (ok %v), want the run's 2 s in 0.25 s, 1 run", got, ok)
-	}
-	if rs := ap.RunsSpeed(); rs != "8.0x real time, 1 runs" {
-		t.Fatalf("the end line's speed %q", rs)
-	}
-}
-
-// The entry stage passes every block on, in order, and tells the runs each one but the input's last, with the time it
-// went in; then the input's end, which drops the window open then.
-func TestEntryStage(t *testing.T) {
-	run := func(sizes []int) *gipsySpeed.Runs {
-		ap := &AudioProcessor{Decoder: &foxAudioDecoder.AudioDecoder{SampleRate: 1000}, runs: &gipsySpeed.Runs{}}
-		ap.runs.Hold() // the stream's first run is the fill's: the runs count from the output's first wait
-		ap.runs.Free()
-		in := make(chan [][]float64)
-		var wg sync.WaitGroup
-		out := ap.entryStage(in, &wg)
-		go func() {
-			for _, n := range sizes {
-				in <- [][]float64{make([]float64, n)}
-			}
-			close(in)
-		}()
-		var got []int
-		for blk := range out {
-			got = append(got, len(blk[0]))
-			time.Sleep(20 * time.Millisecond) // the pipeline takes a block every 20 ms
-		}
-		wg.Wait()
-		if fmt.Sprint(got) != fmt.Sprint(sizes) {
-			t.Fatalf("passed on %v, want %v", got, sizes)
-		}
-		ap.runs.Hold()
-		return ap.runs
-	}
-	// told, the last block would close the window (2.1 s after the first): never told, and the open window dropped
-	if a, s, n := run([]int{500, 500, 500, 500, 600}).Figures(); a != 0 || s != 0 || n != 0 {
-		t.Fatalf("the input's last block counted: %v s in %v s, %d runs", a, s, n)
-	}
-	// six 0.5 s blocks and a short last: one window, the 2nd to the 5th block over the 1st's time to the 5th's (4 x 20 ms)
-	if a, s, n := run([]int{500, 500, 500, 500, 500, 500, 100}).Figures(); a != 2 || s < 0.07 || s > 0.4 || n != 1 {
-		t.Fatalf("%v s in %v s, %d runs: want one window of 2 s in about 0.08 s", a, s, n)
+	var x float64 // the end line, the whole stream's: 16 s in 1.1 s
+	if n, _ := fmt.Sscanf(ap.Speed(), "%fx real time", &x); n != 1 || x < 13 || x > 14.6 {
+		t.Fatalf("the end line's speed %q, want about 14.5x", ap.Speed())
 	}
 }
 
@@ -352,7 +322,7 @@ func TestAttachLead(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no lead on Windows")
 	}
-	ap := &AudioProcessor{Encoder: &foxAudioEncoder.AudioEncoder{SampleRate: 705600, NumChannels: 2, BitDepth: 24}, runs: &gipsySpeed.Runs{}}
+	ap := &AudioProcessor{Encoder: &foxAudioEncoder.AudioEncoder{SampleRate: 705600, NumChannels: 2, BitDepth: 24}}
 	l := ap.attachLead()
 	if l == nil || ap.Encoder.Out != l {
 		t.Fatal("no lead on a WAV encoder writing stdout")
