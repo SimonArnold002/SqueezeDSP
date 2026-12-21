@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.72.79 — 2026-12-21
+
+The real processing speed on streams, a Signal tab that follows the playing track, and AAC at its true rate.
+
+### Improvements
+
+- **Processing speed** counts only SqueezeDSP's own work, so a stream that arrives slowly no longer pulls it down: Qobuz reads hundreds of times real time where it read 2-4x. It shows while playing; otherwise the track line says *Buffering*, *Paused* or *Not playing*.
+- **Signal tab:** Source, SRC, DSP and Output are read from each stream on every server (macOS and Windows too), the source as SqueezeDSP takes it in. The rows stay on the playing track until it changes; DSP lists the parts that are on, with their gains; Replay Gain shows as LMS shows it; Stages moved to the Debug tab.
+- **Saving a change** re-opens every source at once through the new settings. A track that cannot seek starts again from the beginning.
+- **Clipping:** hovering a track's dot shows its gains and levels: preamp, internal gain, input peak and output peak.
+- **Filter files:** an imported REW or AutoEQ file leaves the Preamp at 0; SqueezeDSP already lowers the level by the largest boost.
+- **For developers:** `FORK-CHANGES.md` lists what this fork changes in Jonathan Fox's plugin and engine.
+
+### Fixes
+
+- AAC stored at 24 kHz or under (some TIDAL and radio streams) played at half speed, an octave low.
+- Balance on a mono track stopped the engine; a mono track now lists no Balance, Width or Crossfeed.
+- The Signal tab kept SqueezeDSP's rows for a DSD track switched to Untouched while it played.
+- A missing settings or log file was logged on every poll; it is now logged once.
+- SqueezeDSP's cleanup now runs when LMS shuts down.
+
 ## 0.1.72.78 — 2026-12-12
 
 A refreshed page for desktops and landscape screens, its own layout for portrait views, and one interface: the classic one is removed.
