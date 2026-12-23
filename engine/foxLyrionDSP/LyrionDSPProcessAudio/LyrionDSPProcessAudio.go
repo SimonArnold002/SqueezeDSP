@@ -115,6 +115,10 @@ type DSPResidualsCache struct {
 	Gains []float64
 }
 
+// (SqueezeDSP fork) LMS is asked at IPv4 loopback: Windows tries `localhost` as IPv6 first and takes about 2 s to fall
+// back to IPv4, past the 1 s wait, so every track took the fixed gain there
+const lmsGainHost = "127.0.0.1"
+
 // StartGainRetrieval fires the async LMS gain query - call before Initialize()
 func (ap *AudioProcessor) StartGainRetrieval() {
 	const functionName = "StartGainRetrieval"
@@ -139,7 +143,7 @@ func (ap *AudioProcessor) StartGainRetrieval() {
 	if ap.AppSettings.LMSPort != "" {
 		fmt.Sscan(ap.AppSettings.LMSPort, &port)
 	}
-	host := "localhost"
+	host := lmsGainHost
 	playerID := ap.Args.ClientID
 
 	ap.gainCh = make(chan *LyrionClient.TrackGainResult, 1)

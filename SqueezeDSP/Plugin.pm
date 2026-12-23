@@ -13,6 +13,8 @@ package Plugins::SqueezeDSP::Plugin;
 	#
 	#
 	#
+	0.1.72.80	Fork: ReplayGain on Windows: the engine asks LMS at 127.0.0.1, not localhost (Windows tried IPv6 first
+			and took about 2 s, so every track fell back to the fixed gain).
 	0.1.72.79	Fork: the Signal tab shows the path as the player's stream runs it (Source, SRC, DSP, Output, from the
 			stream's command on every OS, the source as SqueezeDSP takes it in), the playing track's until LMS moves to
 			the next; a saved change re-opens every source at once (a track that cannot seek restarts from 0:00); an
@@ -349,7 +351,7 @@ our (
 
 
 # Revision number
-my $revision = "0.1.72.79";
+my $revision = "0.1.72.80";
 $binversion = "0_2_40";
 use vars qw($VERSION);
 $VERSION = $revision;
