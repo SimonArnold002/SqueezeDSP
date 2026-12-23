@@ -100,6 +100,8 @@ timings). Values: `--formatin=DSD`, `--formatout=DSF`.
 - A stream's true length in its header (`length.go`, `flacseek.go`, `tail.go`).
 - The upsampler stage, DSD decode and encode, and native DSD.
 - ReplayGain capped by its peak, as LMS does.
+- LMS asked for ReplayGain at `127.0.0.1`, not `localhost`: Windows tries `localhost` as IPv6 first and took about 2 s,
+  past the 1 s wait, so every track there took the fixed gain.
 - A FIR impulse scaled by its own rate over the stream's.
 - The engine's own speed: every stage times its work, and the engine writes a report every second (`gipsySpeed`).
 

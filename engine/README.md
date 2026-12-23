@@ -64,6 +64,11 @@ named in `UPSTREAM`, plus the changes below. Only source is copied (`*.go`, `go.
   it (`Slim::Player::ReplayGain::preventClipping`): no track or album gain takes the peak it was measured
   with past full scale. The peaks were fetched and only logged. An album gain with no album peak is capped
   by the track's own peak (`albumPeak`), where LMS leaves it uncapped.
+- **LMS asked for ReplayGain at `127.0.0.1`** (`LyrionDSPProcessAudio` `lmsGainHost`, `StartGainRetrieval`). It asked
+  `localhost`, which Windows tries as IPv6 first and takes about 2 s to fall back to IPv4, past the engine's 1 s wait,
+  so on Windows every track took the fixed gain (a user's server: `localhost` 2.0-2.2 s, `127.0.0.1` 4-5 ms). Linux and
+  macOS refuse IPv6 at once, so only Windows was affected. Test: `go test -run GainHost ./LyrionDSPProcessAudio/` (in
+  `foxLyrionDSP`).
 - **The engine's own speed** (`foxAudioLib/gipsySpeed`: `Meter`, `Work`, `Slowest`, `Lead`; `foxAudioEncoder`
   `EncodeData`, `Out`, `WritesStdout`; `LyrionDSPProcessAudio` `attachMeters`, `attachLead`, `reportSpeed`, `Speed`).
   Each stage counts the audio it hands on and the time of its own arithmetic, its waits left out (`Meter`: the WAV
