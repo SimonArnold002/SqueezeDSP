@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.72.80 — 2026-12-23
+
+ReplayGain on Windows servers.
+
+### Fixes
+
+- On Windows every track played at the fixed ReplayGain instead of its own: SqueezeDSP asked the server for the gain through `localhost`, which Windows took about two seconds to answer, longer than SqueezeDSP waits. It now asks `127.0.0.1`, which answers at once.
+
 ## 0.1.72.79 — 2026-12-21
 
 The real processing speed on streams, a Signal tab that follows the playing track, and AAC at its true rate.
