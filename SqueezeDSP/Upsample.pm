@@ -8,8 +8,8 @@ package Plugins::SqueezeDSP::Upsample;
 #
 # The rules carry the target as SQDSPUP_<44.1k family>_<48k family>. A conf rule can't pick the family per track, so
 # tokenizeConvertCommand2 is wrapped to fill it in at stream start: the plugin's only wrap of LMS core. The same wrap
-# also states PCM mode's WAV length (WavLength.pm), writes the gapless note (Gapless.pm) and keeps the command for now
-# playing (NowPlaying.pm).
+# also states PCM mode's WAV length (WavLength.pm), gives the engine the track's ReplayGain (Utils.pm withGain), writes
+# the gapless note (Gapless.pm) and keeps the command for now playing (NowPlaying.pm).
 #
 # The target (@TARGETS): 'family', each track to the top rate of its own family (the default), or 'fixed', every track
 # to the player's top rate, so the player never changes rate. A fixed target is written as both families'
@@ -270,6 +270,11 @@ sub _tokenize {
     # (WavLength.pm); our WAV rules only, and on any error the command stays as it was
     my $wav = eval { Plugins::SqueezeDSP::WavLength::apply( $command, $_[0], $_[1], $_[2] ) };
     $command = $wav if defined $wav;
+    # the track's ReplayGain for the engine (Utils.pm withGain): our rules only, with the player's ReplayGain on. After
+    # any error the engine has none and applies the fixed gain
+    my $gain = eval { Plugins::SqueezeDSP::Utils::withGain( $_[0], $command ) };
+    Plugins::SqueezeDSP::Utils::debug("withGain: $@") if $@;
+    $command = $gain if defined $gain;
     # the engine's gapless note for this player (Gapless.pm): our rules only; the command isn't changed
     eval { Plugins::SqueezeDSP::Gapless::streamStart( $_[0], $command ) };
     # what the stream sends the player, for LMS 9.2's now playing (NowPlaying.pm); the command isn't changed

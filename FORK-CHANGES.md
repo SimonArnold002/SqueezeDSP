@@ -10,6 +10,8 @@ what changed and why. The code itself:
 Parts that are wholly ours are named `gipsy…` (engine packages) or sit in files of their own (plugin modules), so
 anything named `fox…` is yours, changed where listed below.
 
+Take any of it, all of it or none: that is entirely your choice. This fork is maintained in its own right either way.
+
 ## Why the fork
 
 - The plugin wrote its transcoding rules for every player and removed LMS's own native rules server-wide, so every
@@ -19,12 +21,48 @@ anything named `fox…` is yours, changed where listed below.
 - Qobuz streams had static once 0.1.71 moved FLAC encoding into the engine (the suspected cause, never proven). The
   rules go back to the engine writing WAV and LMS's own `flac` encoding it, the route that ran without static.
 
+## ReplayGain without asking LMS (0.1.72.81)
+
+**What changed.** The engine no longer asks LMS for a track's ReplayGain over HTTP. The plugin puts the gains on the
+engine's command line as the stream starts:
+
+    --replaygain=TRACK:TRACKPEAK:ALBUM:ALBUMPEAK:MATCH     (dB and peaks, empty for none; MATCH 1 in album order)
+    --replaygain=spotify
+
+The engine still picks the gain from the player's settings (track, album or smart, the cap by the peak, the fixed gain,
+the Spotify gain), and picks the same one as before. It is the same on every platform.
+
+**Why.** On Windows the request could not be answered. For a rule that reads the file itself (an "F" rule), LMS on
+Windows opens a plain blocking pipe and waits in it for the engine's first bytes. The engine was waiting for LMS to
+answer. Neither moved until the engine's 1 s limit ran out, so the track took the fixed gain and all of LMS stood still
+for that second. A Windows user's logs show it: 8 of 8 FLAC starts timed out, with LMS stalled about 1 s at each of the
+5 starts measured, while MP3, fed through LMS's `socketwrapper`, was answered in under 10 ms. An earlier fix (asking
+`127.0.0.1`, not `localhost`) removed a 2 s IPv6 delay but not this.
+
+By its rules, 0.1.72 should meet the same wait on Windows wherever it uses an F rule: seeks in a FLAC, and ALAC, APE,
+MP4, WMA, WavPack and DSD from the start. We have not run it there to confirm.
+
+**What else it fixes, on every platform.**
+- ReplayGain works with LMS's password protection on. LMS refused the engine's request (401), so the fixed gain applied.
+- A busy LMS can no longer miss the 1 s limit and cost a track its gain.
+- Now playing shows the gain the engine was really given.
+
+**What to know.**
+- The engine refuses an option it doesn't know, so this plugin needs this engine: take both or neither.
+- Smart's album-order test is made as the stream opens, when LMS makes its own, a few milliseconds earlier than before.
+  With shuffle on, LMS reshuffles just after it opens a track you choose, so that one track can go the other way
+  between album and track gain.
+
+**Where.** Plugin: `Utils.pm` (`withGain`, `_trackGains`, `_gainArg`), called from `Upsample.pm`. Engine:
+`LyrionDSPSettings/gipsyGains.go`, `ResolveReplayGain`. Removed: the `squeezedsp.trackgain` query, the `LyrionClient`
+package, `StartGainRetrieval`, and the `lmsHost` and `lmsPort` settings, which only the request used.
+
 ## The plugin (Perl)
 
 **`Plugin.pm`**
 - Rules per player (`Configuration.pm`); LMS's native rules are left alone.
-- New commands: `squeezedsp.status` (the page's live signal path), `squeezedsp.debuglog`, `squeezedsp.trackgain`
-  (the engine asks it for ReplayGain).
+- New commands: `squeezedsp.status` (the page's live signal path) and `squeezedsp.debuglog`. `squeezedsp.trackgain` is
+  gone: the engine is given the gains instead (above).
 - Material: one entry in each player's menu, opening the page inside Material.
 - The page at `/squeezedsp` and `plugins/SqueezeDSP/index.html`, the filter guide, the engine's log at
   `/squeezedsp/log` and its loop timings at `/squeezedsp/bench`.
@@ -61,13 +99,16 @@ anything named `fox…` is yours, changed where listed below.
 
 **`Utils.pm`**
 - ReplayGain in now playing: LMS shows none when the player's own ReplayGain is off, so the gain the engine applies is
-  shown instead. The `squeezedsp.trackgain` answer always sends gains as numbers.
+  shown instead.
+- `withGain` puts the track's gains on the engine's command line (above). A gain is always sent as a number; anything
+  that isn't one counts as none.
 - A repeating failure (a missing settings file) is logged once.
 - Unused helpers removed.
 
 **`Binary.pm`**
 - The engine's path is kept for the page's bench.
 - The debug log switch writes the engine's config.
+- `lmsHost` and `lmsPort` are no longer written: nothing reads them now.
 
 **`strings.txt`, `install.xml`**: the new page's strings; LMS 8.1 or later.
 
@@ -76,7 +117,7 @@ anything named `fox…` is yours, changed where listed below.
 doesn't ship) and unused images. The page that replaces it is ours (`Page.pm`, `live/`).
 
 **New, ours**: `Status.pm` (the live signal path), `Gapless.pm` (tells the engine when a track continues the last),
-`Upsample.pm` (picks each track's target rate at stream start), `WavLength.pm` (the WAV header's length),
+`Upsample.pm` (picks each track's target rate at stream start, and calls the modules that add to its command), `WavLength.pm` (the WAV header's length),
 `NowPlaying.pm` (what the stream really sends, for LMS 9.2's now playing), `Page.pm` and `live/` (the page).
 
 ## The plugin (JavaScript)
@@ -91,7 +132,7 @@ doesn't ship) and unused images. The page that replaces it is ours (`Page.pm`, `
 
 **Options added**: `--upsample`, `--upfilter` (resampling in the engine); `--dsdrate`, `--dsdmax`, `--dsdmod`,
 `--dsdoutgain`, `--dsdsource` (DSD out); `--dsdcutoff`, `--dsdgain` (DSD decode); `--samplerate=native`; `--wavlength`,
-`--insamples`, `--flacseek`, `--tail` (a stream's true length); `--until` (where a decode ends); `--bench` (loop
+`--insamples`, `--flacseek`, `--tail` (a stream's true length); `--replaygain` (the track's gains, above); `--until` (where a decode ends); `--bench` (loop
 timings). Values: `--formatin=DSD`, `--formatout=DSF`.
 
 **`LyrionDSPProcessAudio`**
@@ -100,13 +141,11 @@ timings). Values: `--formatin=DSD`, `--formatout=DSF`.
 - A stream's true length in its header (`length.go`, `flacseek.go`, `tail.go`).
 - The upsampler stage, DSD decode and encode, and native DSD.
 - ReplayGain capped by its peak, as LMS does.
-- LMS asked for ReplayGain at `127.0.0.1`, not `localhost`: Windows tries `localhost` as IPv6 first and took about 2 s,
-  past the 1 s wait, so every track there took the fixed gain.
+- ReplayGain read from the command line, not asked of LMS (above).
 - A FIR impulse scaled by its own rate over the stream's.
 - The engine's own speed: every stage times its work, and the engine writes a report every second (`gipsySpeed`).
 
-**`LyrionDSPSettings`**: the options above. **`LyrionClient`**: the trackgain request with a deadline; unused fields
-removed. **`foxLyrionDSP.go`** (main): `--bench`, `--tail`, unused code removed.
+**`LyrionDSPSettings`**: the options above. **`foxLyrionDSP.go`** (main): `--bench`, `--tail`, unused code removed.
 
 **`foxAudioLib`**
 - **`foxWavReader`**: a file is read to its end (up to 3 s were dropped); a header of unknown length reads to the
@@ -128,7 +167,7 @@ removed. **`foxLyrionDSP.go`** (main): `--bench`, `--tail`, unused code removed.
 
 **Removed** (nothing in the engine's build reached them): `Arc3Converter`, `foxAdapterDecoder`, `foxConvolver`,
 `foxConvolverAdapt`, `foxDSP`, `foxFFTHeartofRust`, `foxNormalizer`, `foxSignalGen`, `wavTest`, `foxAudioLib.go`,
-`LyrionDSPFilters`, `LyrionTools`, `dsp_tester.go`; unreachable functions in the packages kept. `go mod tidy` then
+`LyrionDSPFilters`, `LyrionTools`, `dsp_tester.go`, and since 0.1.72.81 `LyrionClient`; unreachable functions in the packages kept. `go mod tidy` then
 dropped the modules only they used.
 
 **New, ours**: `gipsyUpsampler` (PCM resampling: two stages, the filter at the lower Nyquist), `gipsyDSDReader` (DSD

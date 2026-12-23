@@ -1,7 +1,6 @@
 package LyrionDSPProcessAudio
 
 import (
-	"context"
 	"encoding/gob"
 	"encoding/json"
 	"errors"
@@ -29,7 +28,6 @@ import (
 
 	"github.com/Foxenfurter/foxAudioLib/foxFilters"
 	"github.com/Foxenfurter/foxAudioLib/foxUtils"
-	"github.com/Foxenfurter/foxLyrionDSP/LyrionClient"
 	"github.com/Foxenfurter/foxLyrionDSP/LyrionDSPSettings"
 )
 
@@ -51,9 +49,7 @@ type AudioProcessor struct {
 	Delay             *foxFilters.Delay
 	ReuseFilter       bool
 	ProcessingMode    foxUtils.ProcessingMode
-	gainCh            chan *LyrionClient.TrackGainResult
-	gainCancel        context.CancelFunc // cancels any in-flight gain request
-	ReplayGainData    *LyrionClient.TrackGainResult
+	ReplayGainData    *LyrionDSPSettings.GipsyGains
 	ReplayGain        float64 // resolved gain to apply
 	DefaultReplayGain float64 // default gain if no LMS data available
 	Crossfeed         *foxFilters.CrossfeedProcessor
@@ -115,95 +111,16 @@ type DSPResidualsCache struct {
 	Gains []float64
 }
 
-// (SqueezeDSP fork) LMS is asked at IPv4 loopback: Windows tries `localhost` as IPv6 first and takes about 2 s to fall
-// back to IPv4, past the 1 s wait, so every track took the fixed gain there
-const lmsGainHost = "127.0.0.1"
-
-// StartGainRetrieval fires the async LMS gain query - call before Initialize()
-func (ap *AudioProcessor) StartGainRetrieval() {
-	const functionName = "StartGainRetrieval"
-	errorText := fmt.Sprintf("%s:%s: ", packageName, functionName)
-
-	// Cancel any previous in-flight request and drain its channel so
-	// the old goroutine can unblock and exit cleanly.
-	if ap.gainCancel != nil {
-		ap.gainCancel()
-		ap.gainCancel = nil
-	}
-	if ap.gainCh != nil {
-		// Non-blocking drain — goroutine may already have sent or may be mid-send
-		select {
-		case <-ap.gainCh:
-		default:
-		}
-		ap.gainCh = nil
-	}
-
-	port := 9000
-	if ap.AppSettings.LMSPort != "" {
-		fmt.Sscan(ap.AppSettings.LMSPort, &port)
-	}
-	host := lmsGainHost
-	playerID := ap.Args.ClientID
-
-	ap.gainCh = make(chan *LyrionClient.TrackGainResult, 1)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
-	ap.gainCancel = cancel // stored so next call can cancel this one
-
-	go func() {
-		defer cancel() // also self-cancel when done, safe to call multiple times
-		ap.Logger.Debug(errorText + "Starting track gain retrieval for player: " + playerID)
-
-		result, err := LyrionClient.New(host, port).GetCurrentTrackGain(ctx, playerID)
-		if err != nil {
-			if ctx.Err() != nil {
-				ap.Logger.Debug(errorText + "Gain retrieval cancelled or timed out")
-			} else {
-				ap.Logger.Error(errorText + "Error retrieving track gain: " + err.Error())
-			}
-			// Non-blocking send — if gainCh was already replaced (another skip
-			// happened), this channel has no reader and we must not block.
-			select {
-			case ap.gainCh <- nil:
-			default:
-			}
-			return
-		}
-		ap.Logger.Debug(errorText + "url: " + result.URL +
-			" track_gain: " + fmtGain(result.TrackGain) +
-			" album_gain: " + fmtGain(result.AlbumGain))
-
-		select {
-		case ap.gainCh <- result:
-		default:
-			// Channel replaced by a newer skip; result is stale, discard it
-			ap.Logger.Debug(errorText + "Gain result discarded (superseded by newer request)")
-		}
-	}()
-}
-
-// ResolveGain blocks until the gain result is available then stores it on the processor
-// call after Initialize() and before ProcessAudio()
+// ResolveReplayGain picks the gain to apply from the track's gains the plugin put on the command line (--replaygain).
+// With none there, the fixed gain.
 func (ap *AudioProcessor) ResolveReplayGain() {
 	const functionName = "ResolveReplayGain"
 	errorText := fmt.Sprintf("%s:%s: ", packageName, functionName)
 	ap.DefaultReplayGain = ap.Config.ReplayGain.FixedGain
 
-	if ap.gainCh == nil {
-		ap.Logger.Debug(errorText + "No gain retrieval in progress - defaulting to DefaultReplayGain")
-		ap.ReplayGain = ap.DefaultReplayGain
-		return
-	}
-
-	ap.ReplayGainData = <-ap.gainCh
-
-	// (SqueezeDSP fork, 0.1.72.74, Simon 2026-12-05: "I was under the impression we had ditched menory as using LMS
-	// model"): Fox's "same track again" memory (the previous_track_<player>.gob file, its gain reused when the same URL
-	// came back) is gone. LMS keeps nothing between streams: a seek or a restart asks LMS again and picks from its answer.
-
+	ap.ReplayGainData = ap.Args.ReplayGain
 	if ap.ReplayGainData == nil {
-		ap.Logger.Debug(errorText + "No gain result available - defaulting to DefaultReplayGain")
+		ap.Logger.Debug(errorText + "No gains on the command line - defaulting to DefaultReplayGain")
 		ap.ReplayGain = ap.DefaultReplayGain
 		return
 	}
@@ -218,7 +135,7 @@ func (ap *AudioProcessor) ResolveReplayGain() {
 	gainSource := "default"
 
 	// Spotify normalisation is baked in pre-LMS - apply fixed offset and return
-	if strings.HasPrefix(ap.ReplayGainData.URL, "spotify://") {
+	if ap.ReplayGainData.Spotify {
 		ap.ReplayGain = ap.Config.ReplayGain.SpotifyGain
 		gainSource = "spotify"
 		ap.Logger.Debug(errorText + fmt.Sprintf("Resolved ReplayGain: %.2f dB (%s)", ap.ReplayGain, gainSource))
@@ -306,7 +223,7 @@ func capByPeak(gain float64, peak *float64) (float64, bool) {
 // album gain with no album peak uncapped; the track's peak is the exact bound for the track playing, and an
 // album peak is never below it. A Qobuz album can carry its gain without its peak (the Qobuz plugin,
 // API/Common.pm, copies a cached album's replay_gain alone), as can a file tagged without REPLAYGAIN_ALBUM_PEAK.
-func albumPeak(d *LyrionClient.TrackGainResult) *float64 {
+func albumPeak(d *LyrionDSPSettings.GipsyGains) *float64 {
 	if d.AlbumPeak != nil {
 		return d.AlbumPeak
 	}

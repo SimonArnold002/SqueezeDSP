@@ -26,7 +26,7 @@ open(LOG, 'w').close()
 json.dump({'settings': {'partitions': '0', 'convolvergain': '-4', 'soxExe': SOX, 'tail': 'true', 'dither': '0',
                         'debug': 'true', 'logFile': LOG, 'gain': '-10', 'pluginDataFolder': root,
                         'settingsDataFolder': os.path.join(root, 'settings'), 'impulseDataFolder': root,
-                        'tempDataFolder': os.path.join(root, 'temp'), 'lmsHost': '127.0.0.1', 'lmsPort': '9'}},
+                        'tempDataFolder': os.path.join(root, 'temp')}},
           open(os.path.join(root, 'bin', 'SqueezeDSP_config.json'), 'w'))
 SETTINGS = os.path.join(root, 'settings', 'bench.settings.json')
 def client(**extra):

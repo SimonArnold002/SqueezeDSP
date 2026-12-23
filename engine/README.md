@@ -64,11 +64,15 @@ named in `UPSTREAM`, plus the changes below. Only source is copied (`*.go`, `go.
   it (`Slim::Player::ReplayGain::preventClipping`): no track or album gain takes the peak it was measured
   with past full scale. The peaks were fetched and only logged. An album gain with no album peak is capped
   by the track's own peak (`albumPeak`), where LMS leaves it uncapped.
-- **LMS asked for ReplayGain at `127.0.0.1`** (`LyrionDSPProcessAudio` `lmsGainHost`, `StartGainRetrieval`). It asked
-  `localhost`, which Windows tries as IPv6 first and takes about 2 s to fall back to IPv4, past the engine's 1 s wait,
-  so on Windows every track took the fixed gain (a user's server: `localhost` 2.0-2.2 s, `127.0.0.1` 4-5 ms). Linux and
-  macOS refuse IPv6 at once, so only Windows was affected. Test: `go test -run GainHost ./LyrionDSPProcessAudio/` (in
-  `foxLyrionDSP`).
+- **ReplayGain from the command line** (`LyrionDSPSettings` `gipsyGains.go`, `--replaygain`; `LyrionDSPProcessAudio`
+  `ResolveReplayGain`). The engine asked LMS for each track's gains over HTTP and waited up to 1 s. On Windows LMS opens
+  a rule that reads the file itself on a blocking pipe and waits there for the engine's first bytes, so it could not
+  answer: every such track took the fixed gain and LMS stood still for the second. LMS's password protection refused
+  the request on any platform. The plugin now gives the gains at the stream's start, as
+  `TRACK:TRACKPEAK:ALBUM:ALBUMPEAK:MATCH` (an empty field is none) or `spotify`; a malformed value is refused. The pick
+  is unchanged, and the output is byte for byte the last engine's for the same gains. `LyrionClient` is gone. Tests:
+  `go test -run GipsyGains ./LyrionDSPSettings/` and `go test -run 'RGMode|Resolve' ./LyrionDSPProcessAudio/` (in
+  `foxLyrionDSP`), and end to end `t/engine_rgmode.py`.
 - **The engine's own speed** (`foxAudioLib/gipsySpeed`: `Meter`, `Work`, `Slowest`, `Lead`; `foxAudioEncoder`
   `EncodeData`, `Out`, `WritesStdout`; `LyrionDSPProcessAudio` `attachMeters`, `attachLead`, `reportSpeed`, `Speed`).
   Each stage counts the audio it hands on and the time of its own arithmetic, its waits left out (`Meter`: the WAV
