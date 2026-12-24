@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.72.82 — 2026-12-24
+
+ReplayGain on Windows servers, fixed at its cause.
+
+### Improvements
+
+- SqueezeDSP no longer asks the server for a track's ReplayGain: the plugin gives it to the engine as the track starts, on every platform. Password protection on the server, or a busy server, can no longer cost a track its gain.
+
+### Fixes
+
+- On Windows, FLAC and other files SqueezeDSP reads directly still played at the fixed ReplayGain, and the server stood still for about a second at each start: the server was waiting for SqueezeDSP while SqueezeDSP waited for the server's answer. Each track now takes its own gain and starts at once.
+
 ## 0.1.72.80 — 2026-12-23
 
 ReplayGain on Windows servers.

@@ -13,6 +13,11 @@ package Plugins::SqueezeDSP::Plugin;
 	#
 	#
 	#
+	0.1.72.82	Fork: the release of 0.1.72.81; only the version changes.
+	0.1.72.81	Fork: the plugin gives the engine each track's ReplayGain on its command line, and the engine no longer
+			asks LMS for it. On Windows LMS waited for the engine while the engine waited for LMS, so a FLAC took the
+			fixed gain and LMS stood still for a second at each start. ReplayGain now also works with LMS's password
+			protection on.
 	0.1.72.80	Fork: ReplayGain on Windows: the engine asks LMS at 127.0.0.1, not localhost (Windows tried IPv6 first
 			and took about 2 s, so every track fell back to the fixed gain).
 	0.1.72.79	Fork: the Signal tab shows the path as the player's stream runs it (Source, SRC, DSP, Output, from the
@@ -351,7 +356,7 @@ our (
 
 
 # Revision number
-my $revision = "0.1.72.80";
+my $revision = "0.1.72.82";
 $binversion = "0_2_40";
 use vars qw($VERSION);
 $VERSION = $revision;
@@ -445,7 +450,6 @@ sub initPlugin {
 	Slim::Control::Request::addDispatch([ $thistag . '.deletepreset' ], [ 1, 1, 1, \&Plugins::SqueezeDSP::UI_Functions::deletepresetCommand ]);
     Slim::Control::Request::addDispatch([$thistag . '.clearlog'], [1, 1, 0, \&Plugins::SqueezeDSP::UI_Functions::clearlogCommand]);
 
-	Slim::Control::Request::addDispatch([$thistag . '.trackgain'], [1, 1, 1, \&Plugins::SqueezeDSP::Utils::_trackGainQuery]);
     # the SqueezeDSP page's signal path and processing speed (Status.pm), polled while it's open
     Slim::Control::Request::addDispatch([$thistag . '.status'], [1, 1, 0, \&Plugins::SqueezeDSP::Status::statusQuery]);
     # the engine's debug log, for every player: read it, or set it with set:1 / set:0

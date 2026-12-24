@@ -113,6 +113,11 @@ Options:
                       Kaiser short-, long- or xlong-, Gaussian gauss-short-, gauss-medium- or gauss-long-,
                       halfband- or slow-, then lin, int80, int70, int or min; or nonring; one value: both;
                       default short-int80,short-lin)
+  --replaygain=TRACK:TRACKPEAK:ALBUM:ALBUMPEAK:MATCH
+                      The track's ReplayGain as LMS has it: gains in dB, peaks as a fraction of full scale, any of them
+                      empty for none; MATCH 1 when the track plays in album order, else 0. The player's settings pick
+                      the one applied. Without the option, or with no gain in it, the fixed gain
+  --replaygain=spotify  A Spotify track: the player's Spotify gain
   --debug           Enable debug logging
 
 
@@ -157,8 +162,6 @@ type AppSettings struct {
 	SettingsDataFolder string `json:"settingsDataFolder"`
 	ImpulseDataFolder  string `json:"impulseDataFolder"`
 	TempDataFolder     string `json:"tempDataFolder"`
-	LMSHost            string `json:"lmsHost"`
-	LMSPort            string `json:"lmsPort"`
 }
 
 // appConfigWrapper is used to parse the nested JSON structure
@@ -241,6 +244,7 @@ type Arguments struct {
 	UpFilterCD      gipsyUpsampler.Choice
 	UpFilterHiRes   gipsyUpsampler.Choice
 	upFilterSet     bool
+	ReplayGain      *GipsyGains // --replaygain: the track's gains as LMS has them (gipsyGains.go); nil = not given
 	Debug           bool
 }
 
@@ -553,6 +557,12 @@ func parseArgs(args *Arguments) error {
 					return fmt.Errorf("invalid value for --upfilter: %w", err)
 				}
 				args.UpFilterCD, args.UpFilterHiRes, args.upFilterSet = c, h, true
+			case "replaygain":
+				g, err := parseGipsyGains(value)
+				if err != nil {
+					return fmt.Errorf("invalid value for --replaygain: %w", err)
+				}
+				args.ReplayGain = g
 			case "debug":
 				args.Debug = true
 			default:

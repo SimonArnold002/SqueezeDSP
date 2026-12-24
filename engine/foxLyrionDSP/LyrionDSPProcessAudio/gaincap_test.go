@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/Foxenfurter/foxAudioLib/foxLog"
-	"github.com/Foxenfurter/foxLyrionDSP/LyrionClient"
 	"github.com/Foxenfurter/foxLyrionDSP/LyrionDSPSettings"
 )
 
@@ -71,7 +70,7 @@ func TestCapByPeak(t *testing.T) {
 	}
 }
 
-func processor(t *testing.T, mode int, data *LyrionClient.TrackGainResult, url string) *AudioProcessor {
+func processor(t *testing.T, mode int, data *LyrionDSPSettings.GipsyGains, url string) *AudioProcessor {
 	t.Helper()
 	logger, err := foxLog.NewLogger(filepath.Join(t.TempDir(), "engine.log"), "test", true)
 	if err != nil {
@@ -80,15 +79,12 @@ func processor(t *testing.T, mode int, data *LyrionClient.TrackGainResult, url s
 	t.Cleanup(logger.Close)
 	cfg := &LyrionDSPSettings.ClientConfig{}
 	cfg.ReplayGain = LyrionDSPSettings.ReplayGainConfig{Enabled: true, Mode: mode, FixedGain: -6, SpotifyGain: -4}
-	ap := &AudioProcessor{Logger: logger, Config: cfg, Args: &LyrionDSPSettings.Arguments{TrackURL: url}}
-	ap.gainCh = make(chan *LyrionClient.TrackGainResult, 1)
-	ap.gainCh <- data
-	return ap
+	return &AudioProcessor{Logger: logger, Config: cfg, Args: &LyrionDSPSettings.Arguments{TrackURL: url, ReplayGain: data}}
 }
 
 func TestResolveReplayGainCap(t *testing.T) {
-	orb := func() *LyrionClient.TrackGainResult {
-		return &LyrionClient.TrackGainResult{URL: "file:///orb/2.flac", TrackGain: f(0.4), TrackPeak: f(0.5),
+	orb := func() *LyrionDSPSettings.GipsyGains {
+		return &LyrionDSPSettings.GipsyGains{TrackGain: f(0.4), TrackPeak: f(0.5),
 			AlbumGain: f(4.79), AlbumPeak: f(0.851105), AlbumMatch: true}
 	}
 	albumCap := -20 * math.Log10(0.851105)
@@ -143,7 +139,7 @@ func TestResolveReplayGainCap(t *testing.T) {
 	}
 
 	// an album gain with no album peak: the track's own peak caps it, in every album branch
-	noAlbumPeak := func() *LyrionClient.TrackGainResult {
+	noAlbumPeak := func() *LyrionDSPSettings.GipsyGains {
 		d := orb()
 		d.AlbumPeak = nil
 		d.TrackPeak = f(0.85)
@@ -177,19 +173,19 @@ func TestResolveReplayGainCap(t *testing.T) {
 	}
 
 	// controls: a cut is never raised, a default or Spotify gain has no peak to answer to
-	dsotm := &LyrionClient.TrackGainResult{URL: "file:///d/1.flac", TrackGain: f(-5), TrackPeak: f(0.98),
+	dsotm := &LyrionDSPSettings.GipsyGains{TrackGain: f(-5), TrackPeak: f(0.98),
 		AlbumGain: f(-6.76), AlbumPeak: f(0.98), AlbumMatch: true}
 	ap = processor(t, 2, dsotm, "file:///d/1.flac")
 	ap.ResolveReplayGain()
 	if ap.ReplayGain != -6.76 {
 		t.Errorf("control, DSOTM album -6.76: got %.4f", ap.ReplayGain)
 	}
-	ap = processor(t, 2, &LyrionClient.TrackGainResult{URL: "file:///x.flac", TrackPeak: f(1.5), AlbumPeak: f(1.5)}, "file:///x.flac")
+	ap = processor(t, 2, &LyrionDSPSettings.GipsyGains{TrackPeak: f(1.5), AlbumPeak: f(1.5)}, "file:///x.flac")
 	ap.ResolveReplayGain()
 	if ap.ReplayGain != -6 {
 		t.Errorf("control, no gain data: the fixed -6, not capped by a stray peak, got %.4f", ap.ReplayGain)
 	}
-	ap = processor(t, 2, &LyrionClient.TrackGainResult{URL: "spotify://track:1", TrackGain: f(9), TrackPeak: f(1.5)}, "spotify://track:1")
+	ap = processor(t, 2, &LyrionDSPSettings.GipsyGains{Spotify: true}, "spotify://track:1")
 	ap.ResolveReplayGain()
 	if ap.ReplayGain != -4 {
 		t.Errorf("control, Spotify: its fixed -4, got %.4f", ap.ReplayGain)

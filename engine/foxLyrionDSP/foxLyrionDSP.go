@@ -127,11 +127,6 @@ func main() {
 	myProcessor.Logger = myLogger
 	myProcessor.AppSettings = myAppSettings
 	myProcessor.Args = myArgs
-	// fire gain retrieval alongside initialisation
-
-	if myConfig.ReplayGain.Enabled {
-		myProcessor.StartGainRetrieval()
-	}
 
 	err = myProcessor.Initialize()
 

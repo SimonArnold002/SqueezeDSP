@@ -4,7 +4,7 @@
     <title lang="EN">SqueezeDSP fork</title>
   </details>
   <plugins>
-    <plugin name="SqueezeDSP" version="0.1.72.80" minTarget="8.1.0" maxTarget="*">
+    <plugin name="SqueezeDSP" version="0.1.72.82" minTarget="8.1.0" maxTarget="*">
       <title lang="EN">Squeeze DSP (Gipsy SRC Version)</title>
       <desc lang="EN">Room correction, EQ and sample-rate conversion (PCM or DSD), per player. Fork of Foxenfurter's SqueezeDSP 0.1.72</desc>
       <category>tools</category>
@@ -13,7 +13,7 @@
       <link>https://github.com/SimonArnold002/SqueezeDSP</link>
       <creator>Simon Arnold (CrystalGipsy) / Jonathan Fox (Foxenfurter/Foxesden)</creator>
       <email></email>
-      <sha>acde60f981e083a224b3444d38b532ded65f3dcf</sha>
+      <sha>8f3c64f7cf159a46f7f5e839215bcb14d0dd096c</sha>
     </plugin>
   </plugins>
 </extensions>

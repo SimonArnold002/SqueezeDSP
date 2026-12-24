@@ -55,7 +55,6 @@ MQA is not supported. DSD (DSF, DFF) is decoded by this copy's own decoder, and 
 |---|---|
 | `LyrionDSPProcessAudio` | Audio processing pipeline, sample conversion, convolver |
 | `LyrionDSPSettings` | Configuration loading and per-player settings management |
-| `LyrionClient` | JSON-RPC client for the Lyrion server |
 
 ### Convolver
 

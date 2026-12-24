@@ -11,7 +11,6 @@ use Slim::Schema;
 use Slim::Player::ReplayGain;
 use Slim::Utils::Timers;
 use Time::HiRes ();
-use B ();
 # Access Plugin's variables
 
 
@@ -121,29 +120,14 @@ sub SaveJSONFile {
     return;
 }
 
-# ReplayGain in now playing. LMS leaves a song's replay gain empty when the player's own ReplayGain is off, as it is
-# when SqueezeDSP applies it. The engine asks squeezedsp.trackgain for each track's gains and picks the one it applies;
-# _showGain makes the same pick from the same answer and puts it on the song, for display only.
-# - Only an answer the engine took is shown: the engine sends the time it stops waiting (deadline:<Unix ms>), and an
-#   answer sent later than _GAIN_MARGIN_MS before it is never shown.
-# - It runs on a timer due at once, so the engine's answer goes out first, and only when LMS's own field is empty and
-#   not in Bypass (which applies no gain).
-use constant _GAIN_MARGIN_MS => 150;    # the answer's way back to the engine (localhost) is well under 1 ms
+# ReplayGain. As one of our streams starts, withGain (Upsample.pm's wrap) puts the track's gains on the engine's command
+# line (--replaygain), and the engine picks the one it applies from the player's settings. The engine never asks LMS for
+# them: on Windows, for a rule that reads the file itself, LMS waits for the engine's first output, so it can't answer.
+# LMS leaves a song's own replay gain empty when the player's ReplayGain is off, as it is when SqueezeDSP applies it:
+# _showGain makes the engine's pick from the same gains and puts it on the song, for display only.
 
-# A gain or peak as the engine reads one: a JSON number is a number (0 included); a JSON string is none when '', 'null'
-# or '0', else its number. LMS's JSON::XS sends a scalar holding a string as a string, else as a number.
-sub _gainVal {
-    my $v = shift;
-    return undef if !defined $v || ref $v;
-    my $string = ( B::svref_2object( \$v )->FLAGS & B::SVp_POK() ) ? 1 : 0;
-    return $v + 0 unless $string;
-    return undef if $v eq '' || $v eq 'null' || $v eq '0';
-    return $v =~ /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/ ? $v + 0 : undef;
-}
-
-# A gain or peak as the answer sends it: always a JSON number, or left out if it isn't a finite number (the engine then
-# takes it as none). Never a string, since the engine reads a string '0' as none, not as 0 dB.
-sub _answerNum {
+# A gain or peak from any source as a number, undef if it isn't a finite one (as none). 0 is a gain of 0 dB.
+sub _gainNum {
     my $v = shift;
     return undef if !defined $v || ref $v;
     return undef unless $v =~ /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?\s*$/;
@@ -166,24 +150,22 @@ sub _settingOn {
     return ( $s eq '1' || lc $s eq 'true' ) ? 1 : 0;
 }
 
-# The gain the engine applies: its pick from the answer it got ($a), then capped by the peak. Track: the track's gain.
-# Album (LMS's Album mode): the album's gain, else the track's. Smart: the album's gain when in album order, else the
-# track's. The fixed gain only where there is none.
+# The gain the engine applies: its pick from the gains it was given ($a, _trackGains), then capped by the peak. Track:
+# the track's gain. Album (LMS's Album mode): the album's gain, else the track's. Smart: the album's gain when in album
+# order, else the track's. The fixed gain only where there is none.
 sub _pickGain {
     my ( $rg, $a ) = @_;
     my $default = _settingNum( $rg->{fixed_gain}, -6 );
 
     my $gain;
     my $peak;
-    if ( ( $a->{url} // '' ) =~ m{^spotify://} ) {    # Spotify: the fixed Spotify gain, no cap
+    if ( $a->{spotify} ) {    # Spotify: the fixed Spotify gain, no cap
         return _settingNum( $rg->{spotify_gain}, -4 );
     }
 
     my $mode = ( defined $rg->{mode} && !ref $rg->{mode} && $rg->{mode} =~ /^\s*-?\d+\s*$/ ) ? int $rg->{mode} : 3;
-    my $tg = _gainVal( $a->{track_gain} );
-    my $tp = _gainVal( $a->{track_peak} );
-    my $ag = _gainVal( $a->{album_gain} );
-    my $ap = _gainVal( $a->{album_peak} ) // $tp;    # albumPeak: the album's, or with none the track's
+    my ( $tg, $tp, $ag ) = @$a{qw(track_gain track_peak album_gain)};
+    my $ap = $a->{album_peak} // $tp;    # albumPeak: the album's, or with none the track's
 
     if    ( $mode != 1 && defined $ag && ( $mode == 2 || ( $a->{album_match} // 0 ) == 1 ) ) { ( $gain, $peak ) = ( $ag, $ap ) }
     elsif ( defined $tg )                                                                     { ( $gain, $peak ) = ( $tg, $tp ) }
@@ -197,87 +179,60 @@ sub _pickGain {
     return $gain;
 }
 
-# After the answer has gone: puts the pick for the song the engine started onto that song, if LMS's own field is empty.
-sub _showGain {
-    my ( $client, $song, $request ) = @_;
+# The song's gains as the engine is given them: each gain and peak a number, or absent for none; album_match, whether it
+# plays in album order; or spotify alone, for a Spotify track (already levelled).
+sub _trackGains {
+    my ( $client, $song ) = @_;
+    my $track = $song->currentTrack() or return {};
+    my $url = $track->url;
+    return { spotify => 1 } if ( $url // '' ) =~ m{^spotify://};
+    my $data = _getTrackGainDataFromTrack( $client, $track, $url );
+    my %g;
+    for my $k (qw(track_gain track_peak album_gain album_peak)) {
+        my $v = _gainNum( $data->{$k} );
+        $g{$k} = $v if defined $v;
+    }
+    # LMS's own Smart test, against the track before and the one after; asked only when there is an album gain to choose
+    $g{album_match} = ( defined $g{album_gain}
+        && ( Slim::Player::ReplayGain->trackAlbumMatch( $client, -1 ) || Slim::Player::ReplayGain->trackAlbumMatch( $client, 1 ) ) ) ? 1 : 0;
+    return \%g;
+}
+
+# --replaygain's value: track gain, track peak, album gain, album peak, album match, a missing one empty; or "spotify".
+sub _gainArg {
+    my $g = shift;
+    return 'spotify' if $g->{spotify};
+    return join( ':', ( map { $_ // '' } @$g{qw(track_gain track_peak album_gain album_peak)} ), $g->{album_match} ? 1 : 0 );
+}
+
+# At the start of one of our streams, with the player's ReplayGain on: the command with the track's gains among the
+# engine's own arguments, and the engine's pick put in now playing. Any other command is returned as it came.
+sub withGain {
+    my ( $t, $command ) = @_;
+    return $command unless defined $command && Plugins::SqueezeDSP::Gapless::ours($t);
+    my $client = Slim::Player::Client::getClient( $t->{clientid} ) or return $command;
     my $p  = Plugins::SqueezeDSP::Configuration::clientPrefs($client);
     my $rg = ref $p->{ReplayGain} eq 'HASH' ? $p->{ReplayGain} : {};
-    return unless _settingOn( $rg->{enabled} );
-    # read back as the numbers this plugin answered (_answerNum), never as text: a debug log printing the answer turns
-    # each number into a string, and a string '0' would read as no gain where the engine applied 0 dB
-    my %a = map { $_ => scalar $request->getResult($_) } qw(url album_match);
-    $a{$_} = _answerNum( scalar $request->getResult($_) ) for qw(track_gain track_peak album_gain album_peak);
-    return if defined $request->getResult('error');
-    my $gain = _pickGain( $rg, \%a );
-    return if _settingOn( $p->{Bypass} );
-    $song->replayGain( sprintf( '%.2f', $gain ) + 0 ) unless defined $song->replayGain;
-}
+    return $command unless _settingOn( $rg->{enabled} );
+    my $song = $client->streamingSong() or return $command;
+    my $gains = _trackGains( $client, $song );
+    my $arg   = _gainArg($gains);
+    ( my $c = $command ) =~ s/(--bitsout=24)(?= |$)/$1 --replaygain=$arg/ or return $command;
 
-sub _trackGainQuery {
-    my $request = shift;
-    my $client  = $request->client();
-	
-    debug("_trackGainQuery called for player: " . ($client ? $client->id() : 'unknown'));
-    unless ($client) {
-        $request->setStatusBadParams();
-        return;
-    }
-
-    my $song = $client->streamingSong();
-    unless ($song) {
-        $request->addResult('error', 'no_song');
-        $request->setStatusDone();
-        return;
-    }
-
-    # current track
-    my $currentGain = _getTrackGainData($client, $song);
-    $request->addResult('url',             $currentGain->{url})        if defined $currentGain->{url};
-    for my $k (qw(track_gain track_peak album_gain album_peak)) {
-        my $v = _answerNum( $currentGain->{$k} );
-        $request->addResult( $k, $v ) if defined $v;
-    }
-
-    # Determine whether the current track is in album sequence with either its
-    # neighbour in the playlist. trackAlbumMatch() checks whether the track at
-    # the given offset (+1 next, -1 previous) is adjacent on the same album.
-    # The || means: if either comparison returns true, album_match is true.
-    # trackAlbumMatch() handles edge cases internally (first/last track,
-    # playlist wrap-around, repeat mode) so no extra logic is needed here.
-	my $albumMatch = 0;
-    if (defined _answerNum( $currentGain->{album_gain} )) {   # only with an album gain the answer sends
-        # Check whether the current track is in album sequence with either neighbour.
-        # || means: true if either the previous (-1) or next (+1) track matches.
-        # trackAlbumMatch() handles edge cases (first/last track, repeat mode) internally.
-        $albumMatch = Slim::Player::ReplayGain->trackAlbumMatch($client, -1)
-                   || Slim::Player::ReplayGain->trackAlbumMatch($client,  1);
-    }
-
-    $request->addResult('album_match', $albumMatch ? 1 : 0);
-
-    $request->setStatusDone();
-
-    # an answer going out after the engine stopped waiting (it then applies the fixed gain) is never shown; an engine
-    # that sends no deadline (an older one) is shown as before
-    my $deadline = $request->getParam('deadline');
-    if ( defined $deadline && $deadline =~ /^\d+$/ && Time::HiRes::time() * 1000 > $deadline - _GAIN_MARGIN_MS ) {
-        debug( sprintf( '_trackGainQuery: answered %d ms past the engine\'s wait (margin %d ms): not shown',
-            Time::HiRes::time() * 1000 - $deadline + _GAIN_MARGIN_MS, _GAIN_MARGIN_MS ) );
-        return;
-    }
-
-    # now playing's ReplayGain (_showGain), once the answer has gone: a timer due at once
+    # on a timer due at once: as the stream opens LMS writes its own (empty) gain on the song, then sends that to the
+    # player, which must never get ours as well
     Slim::Utils::Timers::setTimer( undef, Time::HiRes::time(), sub {
-        eval { _showGain( $client, $song, $request ) };
+        eval { _showGain( $song, $p, $rg, $gains ) };
         debug("_showGain: $@") if $@;
     } );
+    return $c;
 }
 
-sub _getTrackGainData {
-    my ($client, $song) = @_;
-    my $track = $song->currentTrack();
-    return {} unless $track;
-    return _getTrackGainDataFromTrack($client, $track, $track->url);
+# Puts the engine's pick on the song it was started for, if LMS's own field is empty and not in Bypass (no gain applied).
+sub _showGain {
+    my ( $song, $p, $rg, $gains ) = @_;
+    return if _settingOn( $p->{Bypass} ) || defined $song->replayGain;
+    $song->replayGain( sprintf( '%.2f', _pickGain( $rg, $gains ) ) + 0 );
 }
 
 sub _getTrackGainDataFromTrack {
