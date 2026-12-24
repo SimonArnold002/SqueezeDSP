@@ -13,6 +13,7 @@ package Plugins::SqueezeDSP::Plugin;
 	#
 	#
 	#
+	0.1.72.82	Fork: the release of 0.1.72.81; only the version changes.
 	0.1.72.81	Fork: the plugin gives the engine each track's ReplayGain on its command line, and the engine no longer
 			asks LMS for it. On Windows LMS waited for the engine while the engine waited for LMS, so a FLAC took the
 			fixed gain and LMS stood still for a second at each start. ReplayGain now also works with LMS's password
@@ -355,7 +356,7 @@ our (
 
 
 # Revision number
-my $revision = "0.1.72.81";
+my $revision = "0.1.72.82";
 $binversion = "0_2_40";
 use vars qw($VERSION);
 $VERSION = $revision;

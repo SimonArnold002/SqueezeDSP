@@ -21,7 +21,7 @@ Take any of it, all of it or none: that is entirely your choice. This fork is ma
 - Qobuz streams had static once 0.1.71 moved FLAC encoding into the engine (the suspected cause, never proven). The
   rules go back to the engine writing WAV and LMS's own `flac` encoding it, the route that ran without static.
 
-## ReplayGain without asking LMS (0.1.72.81)
+## ReplayGain without asking LMS (0.1.72.82)
 
 **What changed.** The engine no longer asks LMS for a track's ReplayGain over HTTP. The plugin puts the gains on the
 engine's command line as the stream starts:
@@ -38,6 +38,9 @@ answer. Neither moved until the engine's 1 s limit ran out, so the track took th
 for that second. A Windows user's logs show it: 8 of 8 FLAC starts timed out, with LMS stalled about 1 s at each of the
 5 starts measured, while MP3, fed through LMS's `socketwrapper`, was answered in under 10 ms. An earlier fix (asking
 `127.0.0.1`, not `localhost`) removed a 2 s IPv6 delay but not this.
+
+**Confirmed.** The same user's rerun with the gains on the command line: 7 of 7 FLAC starts took their album's gain, six of
+them ready in 6-7 ms (38 ms where the filter was rebuilt), with no stall at a start.
 
 By its rules, 0.1.72 should meet the same wait on Windows wherever it uses an F rule: seeks in a FLAC, and ALAC, APE,
 MP4, WMA, WavPack and DSD from the start. We have not run it there to confirm.
@@ -167,7 +170,7 @@ timings). Values: `--formatin=DSD`, `--formatout=DSF`.
 
 **Removed** (nothing in the engine's build reached them): `Arc3Converter`, `foxAdapterDecoder`, `foxConvolver`,
 `foxConvolverAdapt`, `foxDSP`, `foxFFTHeartofRust`, `foxNormalizer`, `foxSignalGen`, `wavTest`, `foxAudioLib.go`,
-`LyrionDSPFilters`, `LyrionTools`, `dsp_tester.go`, and since 0.1.72.81 `LyrionClient`; unreachable functions in the packages kept. `go mod tidy` then
+`LyrionDSPFilters`, `LyrionTools`, `dsp_tester.go`, and since 0.1.72.82 `LyrionClient`; unreachable functions in the packages kept. `go mod tidy` then
 dropped the modules only they used.
 
 **New, ours**: `gipsyUpsampler` (PCM resampling: two stages, the filter at the lower Nyquist), `gipsyDSDReader` (DSD
