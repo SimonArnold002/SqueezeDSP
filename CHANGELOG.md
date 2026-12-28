@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.72.83 — 2026-12-28
+
+Loading a preset in Firefox.
+
+### Fixes
+
+- In Firefox a preset picked from the list went back to the old name, so Load did nothing or loaded the preset already in use. The picked preset now stays, and Load loads it.
+
 ## 0.1.72.82 — 2026-12-24
 
 ReplayGain on Windows servers, fixed at its cause.

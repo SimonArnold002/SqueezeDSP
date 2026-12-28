@@ -52,7 +52,10 @@ var SqdspCombo = (function () {
             sel.value = names.indexOf(cur) >= 0 ? cur : '';
             sel.disabled = !names.length;
         }
-        ['mousedown', 'touchstart', 'focus'].forEach(function (ev) { sel.addEventListener(ev, fill, { passive: true }); });
+        // not the mousedown Firefox sends from the picked option: refilling then would undo the pick
+        ['mousedown', 'touchstart', 'focus'].forEach(function (ev) {
+            sel.addEventListener(ev, function (e) { if (e.target === sel) fill(); }, { passive: true });
+        });
         input.addEventListener('input', function () { if (document.activeElement !== sel) fill(); });
         sel.addEventListener('change', function () {
             var name = sel.value;
